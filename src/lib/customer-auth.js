@@ -11,7 +11,7 @@ export const FREE_IMAGE_LIMIT = 2;
 export const PRICE_PER_IMAGE_USD = '0.29';
 export const FREE_MAX_DOWNLOAD_BYTES = 500 * 1024; // 500 KB
 
-const DEFAULT_UNLIMITED_EMAILS = ['adityapwskill@gmail.com'];
+const DEFAULT_UNLIMITED_EMAILS = ['adityapwskill@gmail.com', 'akrjun37@gmail.com'];
 
 export function isUnlimitedFreeEmail(email = '') {
   const normalized = String(email || '').trim().toLowerCase();
