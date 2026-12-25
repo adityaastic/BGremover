@@ -48,6 +48,7 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
+  serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node', 'sharp'],
   images: {
     unoptimized: true,
   },

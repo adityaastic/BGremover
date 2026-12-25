@@ -9,7 +9,7 @@ function getSmtpConfig() {
   const secure = process.env.SMTP_SECURE
     ? process.env.SMTP_SECURE === 'true'
     : port === 465;
-  const from = (process.env.EMAIL_FROM || (user ? `Digi5 Studios <${user}>` : '')).trim();
+  const from = (process.env.EMAIL_FROM || (user ? `AutoCut Studio <${user}>` : '')).trim();
   return { host, port, secure, user, pass, from };
 }
 

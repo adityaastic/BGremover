@@ -14,6 +14,7 @@ import BlogPost from './BlogPost';
 import ContactEnquiry from './ContactEnquiry';
 import AdminUser from './AdminUser';
 import WebsiteSetting from './WebsiteSetting';
+import Project from './Project';
 
 export {
   User,
@@ -32,4 +33,5 @@ export {
   ContactEnquiry,
   AdminUser,
   WebsiteSetting,
+  Project,
 };

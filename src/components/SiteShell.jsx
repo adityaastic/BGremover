@@ -3,11 +3,11 @@
 import { usePathname } from 'next/navigation';
 import SiteHeader from './SiteHeader';
 import SiteFooter from './SiteFooter';
-import FloatingWidgets from './FloatingWidgets';
 
-export default function SiteShell({ children, settings }) {
+export default function SiteShell({ children, initialUser }) {
   const pathname = usePathname();
   const isAdmin = pathname?.startsWith('/admin');
+  const isEditor = pathname?.startsWith('/editor');
 
   if (isAdmin) {
     return <>{children}</>;
@@ -15,10 +15,9 @@ export default function SiteShell({ children, settings }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-bg text-text-primary">
-      <SiteHeader />
-      <main className="flex-1 pt-[84px]">{children}</main>
-      <SiteFooter settings={settings} />
-      <FloatingWidgets settings={settings} />
+      <SiteHeader initialUser={initialUser} />
+      <main className="flex-1 pt-16">{children}</main>
+      {!isEditor ? <SiteFooter /> : null}
     </div>
   );
 }

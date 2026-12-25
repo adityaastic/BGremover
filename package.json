@@ -1,5 +1,5 @@
 {
-  "name": "digi5-studios-platform",
+  "name": "autocut-studio",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -7,11 +7,13 @@
     "build": "next build",
     "start": "next start",
     "seed": "node scripts/seed.mjs",
-    "gen:assets": "node scripts/process-assets.mjs",
+    "download:model": "node scripts/download-model.mjs",
+    "gen:assets": "node scripts/generate-autocut-assets.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",
+    "@huggingface/transformers": "^4.3.2",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
     "decimal.js": "^10.4.3",
@@ -23,7 +25,7 @@
     "nodemailer": "^11.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sharp": "^0.33.5",
+    "sharp": "^0.35.6",
     "zod": "^3.24.2"
   },
   "devDependencies": {

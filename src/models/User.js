@@ -9,6 +9,12 @@ const UserSchema = new mongoose.Schema(
     phone: { type: String, trim: true, default: '' },
     country: { type: String, trim: true, default: '' },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    freeImagesUsed: { type: Number, default: 0, min: 0 },
+    totalImagesProcessed: { type: Number, default: 0, min: 0 },
+    billableImagesCount: { type: Number, default: 0, min: 0 },
+    billableAmountUsd: { type: String, default: '0.00' },
+    resetPasswordTokenHash: { type: String, default: '' },
+    resetPasswordExpiresAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'Users' }

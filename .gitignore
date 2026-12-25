@@ -2,6 +2,7 @@ node_modules/
 .next/
 out/
 /uploads/
+.models-cache/
 playwright-report/
 test-results/
 .env.local

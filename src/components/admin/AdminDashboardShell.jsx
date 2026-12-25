@@ -84,10 +84,10 @@ export default function AdminDashboardShell({ session }) {
         <div className="p-5 border-b border-slate-400/12 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-lg bg-accent text-[#06090F] font-display font-black flex items-center justify-center">
-              5
+              AC
             </span>
             <div className="leading-tight">
-              <p className="font-display font-bold text-sm text-text-primary">DIGI5 ADMIN</p>
+              <p className="font-display font-bold text-sm text-text-primary">AUTOCUT ADMIN</p>
               <p className="text-[10px] font-mono text-accent uppercase">{session.role}</p>
             </div>
           </Link>
@@ -157,7 +157,7 @@ export default function AdminDashboardShell({ session }) {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <span className="font-display font-bold text-sm">Digi5 Admin</span>
+          <span className="font-display font-bold text-sm">AutoCut Admin</span>
           <span className="text-[10px] font-mono text-accent uppercase">{session.role}</span>
         </header>
 

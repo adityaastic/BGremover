@@ -1,0 +1,228 @@
+import { NextResponse } from 'next/server';
+import path from 'path';
+import Decimal from 'decimal.js';
+import connectDB from '@/lib/db';
+import { User, Project, UploadedFile } from '@/models';
+import {
+  requireCustomer,
+  FREE_IMAGE_LIMIT,
+  PRICE_PER_IMAGE_USD,
+  formatUsageSummary,
+} from '@/lib/customer-auth';
+import { getExtension, persistFileBuffer } from '@/lib/storage';
+import { removeBackgroundLocal } from '@/lib/bg-remover';
+import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const ALLOWED_VEHICLE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const MAX_VEHICLE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function serializeProject(p) {
+  return {
+    id: String(p._id),
+    name: p.name,
+    status: p.status,
+    vehicleType: p.vehicleType,
+    originalUrl: p.originalUrl,
+    cutoutUrl: p.cutoutUrl,
+    finalUrl: p.finalUrl || '',
+    backgroundType: p.backgroundType,
+    backgroundId: p.backgroundId || '',
+    customBackgroundUrl: p.customBackgroundUrl || '',
+    transform: p.transform || { x: 0, y: 0, scale: 0.85 },
+    width: p.width || 0,
+    height: p.height || 0,
+    isFreeQuota: Boolean(p.isFreeQuota),
+    unitCostUsd: p.unitCostUsd || '0.00',
+    processingMs: p.processingMs || 0,
+    modelUsed: p.modelUsed || '',
+    completedAt: p.completedAt || null,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  };
+}
+
+export async function POST(request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
+  }
+
+  const auth = await requireCustomer();
+  if (auth.error) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  const rl = checkRateLimit(request, { key: 'remove_bg', limit: 30, windowMs: 15 * 60 * 1000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many processing requests. Please wait a few minutes.' },
+      { status: 429, headers: rl.headers }
+    );
+  }
+
+  try {
+    const formData = await request.formData();
+    const file = formData.get('image') || formData.get('file');
+    const rawVehicleType = String(formData.get('vehicleType') || 'car').toLowerCase();
+    const vehicleType = rawVehicleType === 'bike' ? 'bike' : 'car';
+    const projectId = String(formData.get('projectId') || '').trim();
+    const rawProjectName = String(formData.get('projectName') || '').trim().slice(0, 120);
+
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      return NextResponse.json({ error: 'Please upload a car or bike image.' }, { status: 400 });
+    }
+
+    const ext = getExtension(file.name);
+    if (!ALLOWED_VEHICLE_EXTS.includes(ext)) {
+      return NextResponse.json(
+        { error: 'Unsupported format. Please upload JPG, PNG, or WEBP images.' },
+        { status: 400 }
+      );
+    }
+
+    if (file.size <= 0 || file.size > MAX_VEHICLE_BYTES) {
+      return NextResponse.json(
+        { error: 'Image file must be under 15 MB.' },
+        { status: 400 }
+      );
+    }
+
+    const inputBuffer = Buffer.from(await file.arrayBuffer());
+
+    // 1. Persist original image
+    const originalStored = await persistFileBuffer({
+      buffer: inputBuffer,
+      originalName: file.name,
+      mimeType: file.type || 'image/jpeg',
+      folder: 'autocut-originals',
+    });
+
+    // 2. Run actual local AI background removal (ONNX neural inference on CPU)
+    const aiResult = await removeBackgroundLocal(inputBuffer);
+
+    const baseName = path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'vehicle';
+    const cutoutStored = await persistFileBuffer({
+      buffer: aiResult.pngBuffer,
+      originalName: `${baseName}_cutout.png`,
+      mimeType: 'image/png',
+      folder: 'autocut-cutouts',
+    });
+
+    await connectDB();
+
+    // 3. Record usage & free/billable entitlement atomically (Payment bypass: tracks $0.29 without fake payment)
+    const userDoc = await User.findById(auth.user.id);
+    if (!userDoc) {
+      return NextResponse.json({ error: 'User account not found.' }, { status: 404 });
+    }
+
+    const isFreeQuota = Number(userDoc.freeImagesUsed || 0) < FREE_IMAGE_LIMIT;
+    const unitCostUsd = isFreeQuota ? '0.00' : PRICE_PER_IMAGE_USD;
+
+    if (isFreeQuota) {
+      userDoc.freeImagesUsed = Number(userDoc.freeImagesUsed || 0) + 1;
+    } else {
+      userDoc.billableImagesCount = Number(userDoc.billableImagesCount || 0) + 1;
+      userDoc.billableAmountUsd = new Decimal(userDoc.billableImagesCount)
+        .mul(PRICE_PER_IMAGE_USD)
+        .toFixed(2);
+    }
+    userDoc.totalImagesProcessed = Number(userDoc.totalImagesProcessed || 0) + 1;
+    await userDoc.save();
+
+    // Record file metadata in UploadedFiles collection
+    await UploadedFile.create({
+      originalName: file.name.slice(0, 200),
+      storedName: cutoutStored.storedName,
+      mimeType: 'image/png',
+      sizeBytes: cutoutStored.sizeBytes,
+      sha256: cutoutStored.sha256,
+      storageProvider: cutoutStored.provider,
+      url: cutoutStored.url,
+      entityType: 'general',
+      uploadedByEmail: userDoc.email,
+    }).catch(() => {});
+
+    // 4. Create or update Project in Working Projects
+    const defaultName =
+      rawProjectName ||
+      `${vehicleType === 'bike' ? 'Bike' : 'Car'} — ${path.basename(file.name, ext).slice(0, 40)}`;
+
+    let projectDoc = null;
+    if (projectId && isValidObjectId(projectId)) {
+      projectDoc = await Project.findOneAndUpdate(
+        { _id: projectId, userId: userDoc._id },
+        {
+          $set: {
+            vehicleType,
+            originalUrl: originalStored.url,
+            originalStoredName: originalStored.storedName,
+            originalStorageProvider: originalStored.provider,
+            cutoutUrl: cutoutStored.url,
+            cutoutStoredName: cutoutStored.storedName,
+            cutoutStorageProvider: cutoutStored.provider,
+            finalUrl: '',
+            backgroundType: 'transparent',
+            backgroundId: '',
+            transform: { x: 0, y: 0, scale: 0.85 },
+            width: aiResult.width,
+            height: aiResult.height,
+            isFreeQuota,
+            unitCostUsd,
+            processingMs: aiResult.processingMs,
+            modelUsed: aiResult.modelId,
+            status: 'working',
+          },
+        },
+        { new: true }
+      );
+    }
+
+    if (!projectDoc) {
+      projectDoc = await Project.create({
+        userId: userDoc._id,
+        name: defaultName,
+        status: 'working',
+        vehicleType,
+        originalUrl: originalStored.url,
+        originalStoredName: originalStored.storedName,
+        originalStorageProvider: originalStored.provider,
+        cutoutUrl: cutoutStored.url,
+        cutoutStoredName: cutoutStored.storedName,
+        cutoutStorageProvider: cutoutStored.provider,
+        backgroundType: 'transparent',
+        transform: { x: 0, y: 0, scale: 0.85 },
+        width: aiResult.width,
+        height: aiResult.height,
+        isFreeQuota,
+        unitCostUsd,
+        processingMs: aiResult.processingMs,
+        modelUsed: aiResult.modelId,
+      });
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        project: serializeProject(projectDoc),
+        usage: formatUsageSummary(userDoc),
+        ai: {
+          modelUsed: aiResult.modelId,
+          processingMs: aiResult.processingMs,
+          transparentRatio: aiResult.transparentRatio,
+          width: aiResult.width,
+          height: aiResult.height,
+        },
+      },
+      { status: 201, headers: rl.headers }
+    );
+  } catch (err) {
+    console.error('Local AI remove-bg error:', err);
+    return NextResponse.json(
+      { error: safeErrorMessage(err, 'Background removal failed. Please try another image.') },
+      { status: err.message?.includes('signature') ? 400 : 500 }
+    );
+  }
+}

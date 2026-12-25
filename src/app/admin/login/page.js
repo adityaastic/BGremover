@@ -46,9 +46,9 @@ export default function AdminLoginPage() {
           <div className="w-14 h-14 mx-auto rounded-2xl bg-accent/15 border border-accent/35 flex items-center justify-center text-accent mb-4">
             <ShieldCheck className="w-7 h-7" />
           </div>
-          <h1 className="font-display font-bold text-3xl text-text-primary">Admin Portal</h1>
+          <h1 className="font-display font-bold text-3xl text-text-primary">AutoCut Studio Admin</h1>
           <p className="text-sm text-text-secondary mt-1.5">
-            Authorized personnel only. Sign in with your provisioned studio account.
+            Authorized personnel only. Sign in with your provisioned admin account.
           </p>
         </div>
 
@@ -69,7 +69,7 @@ export default function AdminLoginPage() {
               required
               autoComplete="email"
               type="email"
-              placeholder="name@digi5studios.com"
+              placeholder="admin@autocutstudio.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="digi-input"

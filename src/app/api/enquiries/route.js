@@ -71,9 +71,9 @@ export async function POST(request) {
       replyTo: email,
       subject:
         data.type === 'demo_booking'
-          ? `New 30-Min Demo Booking — ${data.name}`
-          : `New Studio Enquiry — ${data.name}`,
-      html: `<p><strong>${data.name}</strong> (${email}) submitted a ${data.type}.</p><p>${data.message || ''}</p>`,
+          ? `AutoCut Studio Demo Request — ${data.name}`
+          : `AutoCut Studio Contact Enquiry — ${data.name}`,
+      html: `<p><strong>${data.name}</strong> (${email}) submitted a contact message on AutoCut Studio.</p><p>${data.message || ''}</p>`,
     });
 
     return NextResponse.json(

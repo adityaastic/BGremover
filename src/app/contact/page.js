@@ -1,104 +1,148 @@
-import { Mail, MapPin, Clock, MessageCircle } from 'lucide-react';
-import ContactFormClient from '@/components/ContactFormClient';
-import { getWebsiteSettings } from '@/lib/data';
+'use client';
 
-export const dynamic = 'force-dynamic';
+import { useState } from 'react';
+import { Loader2, Send, CheckCircle2, AlertCircle, Mail } from 'lucide-react';
+import { useToast } from '@/components/ToastProvider';
 
-export const metadata = {
-  title: 'Contact Us & Book a Studio Demo',
-  description:
-    'Reach Digi5 Studios in New Delhi for custom bulk photo editing quotes, SFTP onboarding, NDA setup, or a 30-minute one-on-one studio demo.',
-  alternates: { canonical: '/contact' },
-};
+export default function ContactPage() {
+  const { toast } = useToast();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [company, setCompany] = useState('');
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
 
-export default async function ContactPage() {
-  const settings = await getWebsiteSettings();
-  const email = settings?.contactEmail || 'reachus@digi5studios.com';
-  const wa = settings?.whatsappNumber || '919718915322';
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'contact',
+          name,
+          email,
+          company,
+          message,
+          sourcePage: '/contact',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not send message.');
+      setSubmitted(true);
+      setName('');
+      setEmail('');
+      setCompany('');
+      setMessage('');
+      toast({ title: 'Message sent — we will get back to you shortly.' });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <div className="hero-ambient pb-24">
-      <section className="pt-12 pb-10 text-center">
-        <div className="max-w-container mx-auto px-6">
-          <span className="pill-badge mb-5">2-Hour Response SLA</span>
-          <h1 className="font-display font-bold text-4xl sm:text-5xl tracking-[-0.03em] text-text-primary">
-            Let&apos;s talk about your <span className="text-accent">images</span>
-          </h1>
-          <p className="text-text-secondary text-base sm:text-lg mt-4 max-w-2xl mx-auto">
-            Whether you process 100 or 100,000 images a month, our account managers are ready to
-            build a tailored workflow for your brand.
-          </p>
-        </div>
-      </section>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 space-y-8">
+      <div className="space-y-2">
+        <p className="section-label">Support</p>
+        <h1 className="font-display font-bold text-3xl sm:text-4xl text-white">Contact Us</h1>
+        <p className="text-sm text-text-secondary max-w-xl">
+          Questions about AutoCut Studio, dealership volume usage, or custom studio backgrounds?
+          Send us a note.
+        </p>
+      </div>
 
-      <section>
-        <div className="max-w-container mx-auto px-6 grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-8 items-start">
-          <div className="space-y-4">
-            <div className="digi-card p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-xl bg-accent/10 border border-accent/25 flex items-center justify-center text-accent shrink-0">
-                <Mail className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-display font-bold text-base text-text-primary">Email Studio Desk</h2>
-                <a href={`mailto:${email}`} className="text-sm text-accent hover:underline mt-1 block">
-                  {email}
-                </a>
-                <p className="text-xs text-text-muted mt-1">
-                  Replies within 2 hours (7 AM – 10 PM IST)
-                </p>
-              </div>
-            </div>
-
-            <div className="digi-card p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-xl bg-whatsapp/15 border border-whatsapp/30 flex items-center justify-center text-whatsapp shrink-0">
-                <MessageCircle className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-display font-bold text-base text-text-primary">WhatsApp Direct</h2>
-                <a
-                  href={`https://wa.me/${wa}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-whatsapp hover:underline mt-1 block"
-                >
-                  Chat on WhatsApp →
-                </a>
-                <p className="text-xs text-text-muted mt-1">Instant support for active orders &amp; quotes</p>
-              </div>
-            </div>
-
-            <div className="digi-card p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-xl bg-blue/10 border border-blue/25 flex items-center justify-center text-blue shrink-0">
-                <MapPin className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-display font-bold text-base text-text-primary">Production Studio HQ</h2>
-                <p className="text-sm text-text-secondary mt-1">
-                  {settings?.legalName || 'A&M Digi5 Studios Pvt Ltd'}
-                </p>
-                <p className="text-xs text-text-muted mt-0.5">
-                  New Delhi, India · Serving clients across 20+ countries
-                </p>
-              </div>
-            </div>
-
-            <div className="digi-card p-6 flex items-start gap-4">
-              <span className="w-10 h-10 rounded-xl bg-purple/10 border border-purple/25 flex items-center justify-center text-purple shrink-0">
-                <Clock className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-display font-bold text-base text-text-primary">Production Hours</h2>
-                <p className="text-xs text-text-secondary mt-1 leading-relaxed">
-                  24/6 multi-shift retouching shifts with dedicated weekend coverage for enterprise
-                  retainers and peak retail launches.
-                </p>
-              </div>
-            </div>
+      <form onSubmit={handleSubmit} className="studio-panel p-6 sm:p-8 space-y-5">
+        {error ? (
+          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {error}
           </div>
+        ) : null}
 
-          <ContactFormClient />
+        {submitted ? (
+          <div className="p-4 rounded-lg bg-accent/10 border border-accent/30 text-accent text-sm flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            Thank you. Your message has been received by the AutoCut Studio team.
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="contactName" className="block text-xs text-text-secondary mb-1.5">
+              Name
+            </label>
+            <input
+              id="contactName"
+              required
+              type="text"
+              placeholder="Your name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="studio-input"
+            />
+          </div>
+          <div>
+            <label htmlFor="contactEmail" className="block text-xs text-text-secondary mb-1.5">
+              Email
+            </label>
+            <input
+              id="contactEmail"
+              required
+              type="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="studio-input"
+            />
+          </div>
         </div>
-      </section>
+
+        <div>
+          <label htmlFor="contactCompany" className="block text-xs text-text-secondary mb-1.5">
+            Dealership / Business <span className="text-text-muted">(optional)</span>
+          </label>
+          <input
+            id="contactCompany"
+            type="text"
+            placeholder="Dealership or studio name"
+            value={company}
+            onChange={(e) => setCompany(e.target.value)}
+            className="studio-input"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="contactMessage" className="block text-xs text-text-secondary mb-1.5">
+            Message
+          </label>
+          <textarea
+            id="contactMessage"
+            required
+            rows={5}
+            placeholder="How can we help?"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            className="studio-input resize-y"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+          <span className="inline-flex items-center gap-2 text-xs text-text-muted">
+            <Mail className="w-3.5 h-3.5 text-accent" />
+            Responses typically within 1 business day
+          </span>
+          <button type="submit" disabled={loading} className="btn-primary">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {loading ? 'Sending...' : 'Send Message'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

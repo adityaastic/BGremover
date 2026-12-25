@@ -181,7 +181,7 @@ export async function POST(request) {
     // Attempt real transactional email notification if configured (non-blocking)
     const emailStatus = await sendTransactionalEmail({
       to: email,
-      subject: `Digi5 Studios Order Confirmation — ${order.orderNumber}`,
+      subject: `AutoCut Studio Confirmation — ${order.orderNumber}`,
       html: `<p>Hi ${data.customer.name},</p><p>We received your custom editing order <strong>${order.orderNumber}</strong> (${order.totalImages} images, estimated $${order.estimatedTotal} USD).</p>`,
     });
 

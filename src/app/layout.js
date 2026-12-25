@@ -2,7 +2,7 @@ import { Instrument_Sans, DM_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { ToastProvider } from '@/components/ToastProvider';
 import SiteShell from '@/components/SiteShell';
-import { getWebsiteSettings } from '@/lib/data';
+import { getCustomerSession } from '@/lib/customer-auth';
 
 const instrumentSans = Instrument_Sans({
   subsets: ['latin'],
@@ -27,67 +27,27 @@ const jetbrainsMono = JetBrains_Mono({
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
-export async function generateMetadata() {
-  const settings = await getWebsiteSettings().catch(() => null);
-  const title =
-    settings?.seo?.defaultTitle ||
-    'Digi5 Studios — Professional Photo Editing & Post-Production Services';
-  const description =
-    settings?.seo?.defaultDescription ||
-    '17+ years. 100K images/month. E-commerce, ghost mannequin, clipping path, automotive, fashion, and real estate photo editing delivered in 24 hours.';
-
-  return {
-    metadataBase: new URL(SITE_URL),
-    title: {
-      default: title,
-      template: '%s | Digi5 Studios',
-    },
-    description,
-    alternates: {
-      canonical: '/',
-    },
-    openGraph: {
-      type: 'website',
-      siteName: 'Digi5 Studios',
-      title,
-      description,
-      images: [{ url: '/images/showcase/hero-after.jpg', width: 840, height: 1050, alt: 'Digi5 Studios Photo Editing' }],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-    },
-    robots: {
-      index: true,
-      follow: true,
-    },
-  };
-}
+export const metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'AutoCut Studio — Remove. Replace. Transform.',
+    template: '%s | AutoCut Studio',
+  },
+  description:
+    'Instant AI background removal and studio backdrop replacement built exclusively for cars and motorcycles. First 2 images free.',
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: 'AutoCut Studio',
+    title: 'AutoCut Studio — Remove. Replace. Transform.',
+    description:
+      'Remove backgrounds and place cars and motorcycles into studio showrooms in seconds.',
+    images: [{ url: '/images/autocut/car-after.jpg', width: 1200, height: 750, alt: 'AutoCut Studio' }],
+  },
+};
 
 export default async function RootLayout({ children }) {
-  const settings = await getWebsiteSettings().catch(() => null);
-
-  const orgJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    name: settings?.legalName || 'A&M Digi5 Studios Pvt Ltd',
-    alternateName: 'Digi5 Studios',
-    url: SITE_URL,
-    foundingDate: '2009',
-    email: settings?.contactEmail || 'reachus@digi5studios.com',
-    address: {
-      '@type': 'PostalAddress',
-      addressLocality: 'New Delhi',
-      addressCountry: 'IN',
-    },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: settings?.trustpilotRating || '4.3',
-      bestRating: '5',
-      ratingCount: '128',
-    },
-  };
+  const user = await getCustomerSession().catch(() => null);
 
   return (
     <html
@@ -95,12 +55,8 @@ export default async function RootLayout({ children }) {
       className={`${instrumentSans.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
     >
       <body className="bg-bg text-text-primary antialiased">
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
-        />
         <ToastProvider>
-          <SiteShell settings={settings}>{children}</SiteShell>
+          <SiteShell initialUser={user}>{children}</SiteShell>
         </ToastProvider>
       </body>
     </html>
