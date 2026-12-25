@@ -6,8 +6,8 @@
   --bg: #090B10;
   --bg-card: #10131B;
   --bg-surface: #161B26;
-  --accent: #00D4AA;
-  --accent-dim: #00B894;
+  --accent: #1EA7FF;
+  --accent-dim: #0284C7;
   --text-primary: #F8FAFC;
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
@@ -37,14 +37,14 @@ h1, h2, h3, h4, .font-display {
   font-family: var(--font-jetbrains-mono), 'JetBrains Mono', monospace;
 }
 
-/* Clean minimal AutoCut buttons */
+/* Clean minimal TSW Auto AI buttons */
 .btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   background: var(--accent);
-  color: #06090F;
+  color: #050912;
   font-family: var(--font-instrument-sans), sans-serif;
   font-weight: 600;
   border-radius: 10px;
@@ -54,7 +54,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #1CE5BC;
+  background: #47B8FF;
 }
 
 .btn-primary:disabled {

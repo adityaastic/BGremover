@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, X, LogOut, User, Scissors } from 'lucide-react';
+import { Menu, X, LogOut, User } from 'lucide-react';
 
 export default function SiteHeader({ initialUser = null }) {
   const pathname = usePathname();
@@ -55,14 +55,12 @@ export default function SiteHeader({ initialUser = null }) {
       <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Brand */}
         <Link href={user ? '/dashboard' : '/'} className="flex items-center gap-2.5 shrink-0">
-          <span className="w-8 h-8 rounded-lg bg-accent text-[#06090F] flex items-center justify-center">
-            <Scissors className="w-4 h-4" strokeWidth={2.5} />
-          </span>
-          <div className="leading-none">
-            <span className="font-display font-bold text-base tracking-tight text-white">
-              AutoCut Studio
-            </span>
-          </div>
+          <img
+            src="/images/tsw-logo.png"
+            alt="TSW Auto AI"
+            className="h-10 w-auto object-contain"
+          />
+          <span className="sr-only">TSW Auto AI</span>
         </Link>
 
         {/* Desktop Nav */}

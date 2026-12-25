@@ -43,10 +43,8 @@ export default function AdminLoginPage() {
           <Link href="/" className="inline-flex items-center gap-2 text-xs font-mono text-text-muted hover:text-accent mb-6">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to website
           </Link>
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-accent/15 border border-accent/35 flex items-center justify-center text-accent mb-4">
-            <ShieldCheck className="w-7 h-7" />
-          </div>
-          <h1 className="font-display font-bold text-3xl text-text-primary">AutoCut Studio Admin</h1>
+          <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-14 w-auto mx-auto object-contain mb-4" />
+          <h1 className="font-display font-bold text-3xl text-text-primary">TSW Auto AI Admin</h1>
           <p className="text-sm text-text-secondary mt-1.5">
             Authorized personnel only. Sign in with your provisioned admin account.
           </p>
@@ -69,7 +67,7 @@ export default function AdminLoginPage() {
               required
               autoComplete="email"
               type="email"
-              placeholder="admin@autocutstudio.com"
+              placeholder="admin@tswautoai.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="digi-input"

@@ -41,12 +41,14 @@ export default function SignupPage() {
   return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
-        <div className="space-y-1.5">
-          <p className="section-label">AutoCut Studio</p>
-          <h1 className="font-display font-bold text-3xl text-white">Create account</h1>
-          <p className="text-sm text-text-secondary">
-            Includes 2 free car or motorcycle background removals.
-          </p>
+        <div className="space-y-3">
+          <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-12 w-auto object-contain" />
+          <div className="space-y-1">
+            <h1 className="font-display font-bold text-3xl text-white">Create account</h1>
+            <p className="text-sm text-text-secondary">
+              Includes 2 free car or motorcycle background removals on TSW Auto AI.
+            </p>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="studio-panel p-6 sm:p-7 space-y-4">

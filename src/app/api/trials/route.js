@@ -108,7 +108,7 @@ export async function POST(request) {
 
     const emailStatus = await sendTransactionalEmail({
       to: email,
-      subject: `AutoCut Studio Trial Received — ${trial.trialNumber}`,
+      subject: `TSW Auto AI Trial Received — ${trial.trialNumber}`,
       html: `<p>Hi ${data.customerName},</p><p>We received your free trial request <strong>${trial.trialNumber}</strong>. Your retouched samples will be ready within 24 hours.</p>`,
     });
 

@@ -30,19 +30,19 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 export const metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'AutoCut Studio — Remove. Replace. Transform.',
-    template: '%s | AutoCut Studio',
+    default: 'TSW Auto AI — Remove. Replace. Transform.',
+    template: '%s | TSW Auto AI',
   },
   description:
     'Instant AI background removal and studio backdrop replacement built exclusively for cars and motorcycles. First 2 images free.',
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
-    siteName: 'AutoCut Studio',
-    title: 'AutoCut Studio — Remove. Replace. Transform.',
+    siteName: 'TSW Auto AI',
+    title: 'TSW Auto AI — Remove. Replace. Transform.',
     description:
       'Remove backgrounds and place cars and motorcycles into studio showrooms in seconds.',
-    images: [{ url: '/images/autocut/car-after.jpg', width: 1200, height: 750, alt: 'AutoCut Studio' }],
+    images: [{ url: '/images/autocut/car-after.jpg', width: 1200, height: 750, alt: 'TSW Auto AI' }],
   },
 };
 

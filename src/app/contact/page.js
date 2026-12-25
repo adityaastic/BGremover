@@ -52,7 +52,7 @@ export default function ContactPage() {
         <p className="section-label">Support</p>
         <h1 className="font-display font-bold text-3xl sm:text-4xl text-white">Contact Us</h1>
         <p className="text-sm text-text-secondary max-w-xl">
-          Questions about AutoCut Studio, dealership volume usage, or custom studio backgrounds?
+          Questions about TSW Auto AI, dealership volume usage, or custom studio backgrounds?
           Send us a note.
         </p>
       </div>
@@ -68,7 +68,7 @@ export default function ContactPage() {
         {submitted ? (
           <div className="p-4 rounded-lg bg-accent/10 border border-accent/30 text-accent text-sm flex items-center gap-2.5">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            Thank you. Your message has been received by the AutoCut Studio team.
+            Thank you. Your message has been received by the TSW Auto AI team.
           </div>
         ) : null}
 

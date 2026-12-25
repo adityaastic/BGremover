@@ -1,16 +1,17 @@
 import Link from 'next/link';
-import { Scissors } from 'lucide-react';
 
 export default function SiteFooter() {
   return (
     <footer className="border-t border-white/[0.07] bg-bg">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="flex items-center gap-3">
-          <span className="w-7 h-7 rounded-md bg-accent text-[#06090F] flex items-center justify-center">
-            <Scissors className="w-3.5 h-3.5" strokeWidth={2.5} />
-          </span>
+          <img
+            src="/images/tsw-logo.png"
+            alt="TSW Auto AI"
+            className="h-9 w-auto object-contain"
+          />
           <div>
-            <p className="font-display font-semibold text-sm text-white">AutoCut Studio</p>
+            <p className="font-display font-semibold text-sm text-white">TSW Auto AI</p>
             <p className="text-xs text-text-muted">Remove. Replace. Transform.</p>
           </div>
         </div>
@@ -40,7 +41,7 @@ export default function SiteFooter() {
         </nav>
 
         <p className="text-xs text-text-muted">
-          &copy; {new Date().getFullYear()} AutoCut Studio
+          &copy; {new Date().getFullYear()} TSW Auto AI
         </p>
       </div>
     </footer>

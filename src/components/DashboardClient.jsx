@@ -309,7 +309,7 @@ export default function DashboardClient({ initialUser, initialProjects }) {
               Before / After Showcase
             </h2>
             <p className="text-xs text-text-secondary">
-              Real local AI cutouts placed onto AutoCut studio backdrops.
+              Real local AI cutouts placed onto TSW Auto AI studio backdrops.
             </p>
           </div>
           <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-bg-card border border-white/[0.08]">
@@ -352,7 +352,7 @@ export default function DashboardClient({ initialUser, initialProjects }) {
                 : '/images/autocut/bike-after.jpg'
             }
             beforeLabel="ORIGINAL"
-            afterLabel="AUTOCUT AI"
+            afterLabel="TSW AUTO AI"
             caption={
               showcaseType === 'car'
                 ? 'Car Cutout + Obsidian Showroom'

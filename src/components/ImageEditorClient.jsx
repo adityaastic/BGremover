@@ -207,7 +207,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${(projectName || 'autocut-vehicle')
+      a.download = `${(projectName || 'tsw-auto-ai-vehicle')
         .replace(/[^a-zA-Z0-9_-]/g, '_')
         .slice(0, 48)}_${quality}.${ext}`;
       document.body.appendChild(a);
@@ -718,7 +718,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   setTransform((prev) => ({ ...prev, scale: Number(e.target.value) }))
                 }
                 data-testid="editor-scale-slider"
-                className="w-full accent-[#00D4AA]"
+                className="w-full accent-[#1EA7FF]"
               />
             </div>
 
@@ -734,7 +734,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 step={0.02}
                 value={transform.x}
                 onChange={(e) => setTransform((prev) => ({ ...prev, x: Number(e.target.value) }))}
-                className="w-full accent-[#00D4AA]"
+                className="w-full accent-[#1EA7FF]"
               />
             </div>
 
@@ -750,7 +750,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 step={0.02}
                 value={transform.y}
                 onChange={(e) => setTransform((prev) => ({ ...prev, y: Number(e.target.value) }))}
-                className="w-full accent-[#00D4AA]"
+                className="w-full accent-[#1EA7FF]"
               />
             </div>
           </div>

@@ -8,12 +8,12 @@ export default function PrivacyPolicyPage() {
       <div className="space-y-2">
         <p className="section-label">Legal</p>
         <h1 className="font-display font-bold text-3xl text-white">Privacy Policy</h1>
-        <p className="text-xs font-mono text-text-muted">AutoCut Studio</p>
+        <p className="text-xs font-mono text-text-muted">TSW Auto AI</p>
       </div>
 
       <div className="studio-panel p-6 sm:p-8 space-y-4 text-sm text-text-secondary leading-relaxed">
         <p>
-          AutoCut Studio processes car and motorcycle images you upload using our local AI
+          TSW Auto AI processes car and motorcycle images you upload using our local AI
           background removal engine. We do not send your vehicle images to third-party AI APIs.
         </p>
         <p>

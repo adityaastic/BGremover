@@ -1,4 +1,4 @@
-# AutoCut Studio — Remove. Replace. Transform.
+# TSW Auto AI — Remove. Replace. Transform.
 
 Minimal, production-ready automotive AI background removal and studio backdrop replacement platform built exclusively for **Cars** and **Bikes / Motorcycles** on Next.js 15, MongoDB, Cloudflare R2 / S3 storage, and **100% local ONNX AI inference** (`onnx-community/ormbg-ONNX`, Apache-2.0).
 

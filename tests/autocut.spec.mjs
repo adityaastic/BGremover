@@ -19,14 +19,14 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     expect(healthRes.status()).toBe(200);
     const health = await healthRes.json();
     expect(health.ok).toBe(true);
-    expect(health.brand).toBe('AutoCut Studio');
+    expect(health.brand).toBe('TSW Auto AI');
     expect(health.dbState).toBe('connected');
     expect(health.storage.configured).toBe(true);
     expect(health.ai.engine).toBe('local-onnx-cpu');
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: /Remove\. Replace\. Transform\./i })).toBeVisible();
-    await expect(page.locator('body')).toContainText('AutoCut Studio');
+    await expect(page.locator('body')).toContainText('TSW Auto AI');
     await expect(page.locator('body')).toContainText('$0.29');
     const bodyText = await page.locator('body').innerText();
     expect(bodyText.toLowerCase()).not.toContain('digi5');
@@ -270,14 +270,14 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     await page.goto('/contact');
     await page.fill('#contactName', 'Alex Mercer');
     await page.fill('#contactEmail', TEST_EMAIL);
-    await page.fill('#contactMessage', 'Testing AutoCut Studio dealership inquiry.');
+    await page.fill('#contactMessage', 'Testing TSW Auto AI dealership inquiry.');
     await page.getByRole('button', { name: /Send Message/i }).click();
     await expect(page.locator('body')).toContainText('Thank you. Your message has been received');
 
     // Admin Access guard check
     await page.goto('/admin');
     await page.waitForURL('**/admin/login', { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /AutoCut Studio Admin/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /TSW Auto AI Admin/i })).toBeVisible();
   });
 
   test('6. Responsive Mobile UI (390x844) — zero horizontal overflow', async ({ page }) => {

@@ -57,9 +57,9 @@ export default function LandingShowcase() {
         beforeImage={current.before}
         afterImage={current.after}
         beforeLabel="ORIGINAL"
-        afterLabel="AUTOCUT AI"
+        afterLabel="TSW AUTO AI"
         caption={current.caption}
-        alt={`AutoCut Studio ${current.label} background removal comparison`}
+        alt={`TSW Auto AI ${current.label} background removal comparison`}
         aspectClass="aspect-[16/10]"
         priority
       />

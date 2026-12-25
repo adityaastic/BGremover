@@ -8,12 +8,12 @@ export default function TermsPage() {
       <div className="space-y-2">
         <p className="section-label">Legal</p>
         <h1 className="font-display font-bold text-3xl text-white">Terms of Service</h1>
-        <p className="text-xs font-mono text-text-muted">AutoCut Studio</p>
+        <p className="text-xs font-mono text-text-muted">TSW Auto AI</p>
       </div>
 
       <div className="studio-panel p-6 sm:p-8 space-y-4 text-sm text-text-secondary leading-relaxed">
         <p>
-          AutoCut Studio provides automated background removal and studio backdrop replacement for
+          TSW Auto AI provides automated background removal and studio backdrop replacement for
           car and motorcycle imagery.
         </p>
         <p>

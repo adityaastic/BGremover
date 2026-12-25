@@ -14,7 +14,7 @@ export default async function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-14 pb-20 lg:pt-20 lg:pb-28">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-5 space-y-6">
-            <p className="section-label">Automotive AI Background Studio</p>
+            <p className="section-label">TSW Auto AI · Automotive Background Studio</p>
             <h1 className="font-display font-bold text-4xl sm:text-5xl lg:text-[54px] leading-[1.06] tracking-tight text-white">
               Remove. Replace. Transform.
             </h1>

@@ -15,7 +15,7 @@ export async function GET() {
     const ai = getAiModelStatus();
     return NextResponse.json({
       ok: true,
-      brand: 'AutoCut Studio',
+      brand: 'TSW Auto AI',
       dbState: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
       storage,
       email,

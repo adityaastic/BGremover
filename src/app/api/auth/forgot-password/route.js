@@ -48,8 +48,8 @@ export async function POST(request) {
 
       await sendTransactionalEmail({
         to: email,
-        subject: 'AutoCut Studio — Reset Your Password',
-        html: `<p>Hi ${user.name},</p><p>Click the link below to reset your AutoCut Studio password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
+        subject: 'TSW Auto AI — Reset Your Password',
+        html: `<p>Hi ${user.name},</p><p>Click the link below to reset your TSW Auto AI password (valid for 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
       });
     }
 
