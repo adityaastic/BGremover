@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+uploads/
+playwright-report/
+test-results/
+.env.local
+.env*.local
+*.log

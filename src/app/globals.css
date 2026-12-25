@@ -1,0 +1,187 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #06090F;
+  --bg-card: #0C1220;
+  --bg-surface: #111827;
+  --accent: #00D4AA;
+  --accent-dim: #00B894;
+  --accent-glow: rgba(0, 212, 170, 0.15);
+  --warm: #F59E0B;
+  --warm-glow: rgba(245, 158, 11, 0.12);
+  --purple: #A78BFA;
+  --blue: #60A5FA;
+  --coral: #FF6B6B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --border: rgba(148, 163, 184, 0.12);
+  --whatsapp: #25D366;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+body {
+  font-family: var(--font-dm-sans), 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-instrument-sans), 'Instrument Sans', sans-serif;
+}
+
+.font-mono {
+  font-family: var(--font-jetbrains-mono), 'JetBrains Mono', monospace;
+}
+
+/* Signature Digi5 buttons */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--accent);
+  color: #06090F;
+  font-family: var(--font-instrument-sans), sans-serif;
+  font-weight: 600;
+  border-radius: 12px;
+  padding: 0.875rem 1.75rem;
+  font-size: 0.9375rem;
+  box-shadow: 0 0 30px rgba(0, 212, 170, 0.25);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #14E5BC;
+  transform: translateY(-2px);
+  box-shadow: 0 0 42px rgba(0, 212, 170, 0.4);
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: rgba(12, 18, 32, 0.6);
+  color: var(--text-primary);
+  font-family: var(--font-instrument-sans), sans-serif;
+  font-weight: 600;
+  border-radius: 12px;
+  padding: 0.875rem 1.75rem;
+  font-size: 0.9375rem;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+}
+
+.btn-outline:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-2px);
+  background: rgba(0, 212, 170, 0.06);
+}
+
+.digi-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.digi-input {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.digi-input::placeholder {
+  color: var(--text-muted);
+}
+
+.digi-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(0, 212, 170, 0.15);
+}
+
+.section-label {
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  padding: 0.375rem 0.9rem;
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: rgba(0, 212, 170, 0.08);
+  border: 1px solid rgba(0, 212, 170, 0.24);
+  color: var(--accent);
+}
+
+/* Marquee animation for brand strip */
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marqueeScroll 32s linear infinite;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* Scroll reveal utility */
+.reveal-hidden {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Subtle ambient hero glow */
+.hero-ambient {
+  background-image:
+    radial-gradient(600px circle at 18% 15%, rgba(0, 212, 170, 0.08), transparent 60%),
+    radial-gradient(500px circle at 85% 25%, rgba(96, 165, 250, 0.07), transparent 60%);
+}
