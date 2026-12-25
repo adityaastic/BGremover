@@ -157,7 +157,7 @@ export default function DashboardClient({ initialUser, initialProjects }) {
                   Bike / Motorcycle
                 </button>
               </div>
-              <span className="text-xs font-mono text-text-muted">JPG · PNG · WEBP up to 15 MB</span>
+              <span className="text-xs font-mono text-text-muted">JPG · PNG · WEBP up to 25 MB</span>
             </div>
 
             {/* Clean Drag & Drop Upload Zone */}

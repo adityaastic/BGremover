@@ -20,8 +20,11 @@ import {
   MoveHorizontal,
   Lock,
   ArrowLeft,
+  Brush,
+  AlertTriangle,
 } from 'lucide-react';
 import { BUILTIN_BACKGROUNDS, getBuiltinBackgroundById } from '@/lib/backgrounds';
+import MaskRefineModal from './MaskRefineModal';
 import { useToast } from './ToastProvider';
 
 export default function ImageEditorClient({
@@ -58,6 +61,8 @@ export default function ImageEditorClient({
   const [uploadingBg, setUploadingBg] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState('');
+  const [maskModalOpen, setMaskModalOpen] = useState(false);
+  const [aiWarning, setAiWarning] = useState('');
   const [draggingVehicle, setDraggingVehicle] = useState(false);
   const dragStartRef = useRef({ clientX: 0, clientY: 0, startX: 0, startY: 0 });
 
@@ -95,6 +100,7 @@ export default function ImageEditorClient({
       setTransform(data.project.transform || { x: 0, y: 0, scale: 0.85 });
       setCompareMode(false);
       setZoom(1);
+      setAiWarning(data.ai?.lowConfidence ? data.ai.warning || 'Some edges had low confidence — optional Refine Mask is available.' : '');
 
       if (data.usage) setUsage(data.usage);
 
@@ -488,6 +494,16 @@ export default function ImageEditorClient({
                 <SplitSquareHorizontal className="w-3.5 h-3.5" />
                 Before / After
               </button>
+              <button
+                type="button"
+                disabled={!hasImage || !project?.id}
+                onClick={() => setMaskModalOpen(true)}
+                data-testid="editor-refine-mask-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-gray-100 disabled:opacity-40 transition-colors"
+              >
+                <Brush className="w-3.5 h-3.5" />
+                Refine Mask
+              </button>
             </div>
 
             <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white border border-gray-200">
@@ -526,6 +542,22 @@ export default function ImageEditorClient({
             </div>
           </div>
 
+          {aiWarning ? (
+            <div className="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                {aiWarning}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMaskModalOpen(true)}
+                className="font-semibold underline shrink-0"
+              >
+                Open Refine Mask
+              </button>
+            </div>
+          ) : null}
+
           {/* Main Canvas Stage */}
           <div className="flex-1 flex items-center justify-center overflow-hidden min-h-[360px] sm:min-h-[470px]">
             {!hasImage ? (
@@ -561,7 +593,7 @@ export default function ImageEditorClient({
                   <p className="text-xs text-text-secondary">
                     {processing
                       ? 'Running local neural segmentation to generate a crisp transparent PNG.'
-                      : 'JPG, PNG, or WEBP up to 15 MB. Click or drag and drop to start.'}
+                      : 'JPG, PNG, or WEBP up to 25 MB. Click or drag and drop to start.'}
                   </p>
                 </div>
                 {!processing ? (
@@ -894,6 +926,21 @@ export default function ImageEditorClient({
           </div>
         </aside>
       </div>
+      {/* Optional Manual Mask Correction Modal */}
+      {project?.id && hasImage ? (
+        <MaskRefineModal
+          open={maskModalOpen}
+          onClose={() => setMaskModalOpen(false)}
+          projectId={project.id}
+          originalUrl={`/api/projects/${project.id}/asset?kind=original&v=${encodeURIComponent(project.originalUrl || '')}`}
+          cutoutUrl={`/api/projects/${project.id}/asset?kind=cutout&v=${encodeURIComponent(project.cutoutUrl || '')}`}
+          onSaved={(newCutoutUrl) => {
+            setProject((prev) => (prev ? { ...prev, cutoutUrl: newCutoutUrl, finalUrl: '' } : prev));
+            setAiWarning('');
+            toast({ title: 'Refined mask saved' });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

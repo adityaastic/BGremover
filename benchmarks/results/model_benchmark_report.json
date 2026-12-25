@@ -1,0 +1,1087 @@
+{
+  "timestamp": "2026-12-25T09:36:18.380Z",
+  "hardware": {
+    "cpu": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+    "logicalCores": 20,
+    "threadsUsed": 8
+  },
+  "datasetSize": {
+    "gt": 12,
+    "real": 20,
+    "total": 32
+  },
+  "models": {
+    "ormbg_raw": {
+      "key": "ormbg_raw",
+      "id": "onnx-community/ormbg-ONNX",
+      "dtype": "fp32",
+      "license": "Apache-2.0",
+      "sizeMb": 168,
+      "fullDataset": true,
+      "refine": false,
+      "loadMs": 643,
+      "peakRssMb": 430,
+      "summary": {
+        "gtCount": 12,
+        "realCount": 20,
+        "meanIoU": 0.9761,
+        "meanDice": 0.9879,
+        "meanBoundaryF1": 0.8788,
+        "meanMAE": 0.0076,
+        "hard6MeanIoU": 0.9771,
+        "hard6MeanBoundaryF1": 0.8797,
+        "avgGtMs": 2108,
+        "avgRealMs": 1992,
+        "realValidRate": 1
+      },
+      "gtResults": [
+        {
+          "id": "gt_01_white_car_on_white",
+          "category": "white-on-white-car",
+          "ms": 2354,
+          "iou": 0.9974,
+          "dice": 0.9987,
+          "boundaryF1": 0.9597,
+          "mae": 0.0021,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_02_white_porsche_on_light_grey",
+          "category": "white-on-light-grey-car",
+          "ms": 2153,
+          "iou": 0.9551,
+          "dice": 0.977,
+          "boundaryF1": 0.8544,
+          "mae": 0.0145,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_03_white_suv_on_cream",
+          "category": "white-on-cream",
+          "ms": 2326,
+          "iou": 0.9767,
+          "dice": 0.9882,
+          "boundaryF1": 0.871,
+          "mae": 0.0054,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_04_bike_on_light_grey",
+          "category": "bike-on-light-grey",
+          "ms": 1946,
+          "iou": 0.9856,
+          "dice": 0.9927,
+          "boundaryF1": 0.9053,
+          "mae": 0.005,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_05_black_car_on_black",
+          "category": "black-on-dark-car",
+          "ms": 1889,
+          "iou": 0.9796,
+          "dice": 0.9897,
+          "boundaryF1": 0.8258,
+          "mae": 0.0091,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_06_dark_bike_on_black",
+          "category": "dark-on-black-bike",
+          "ms": 2062,
+          "iou": 0.9722,
+          "dice": 0.9859,
+          "boundaryF1": 0.8867,
+          "mae": 0.005,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_07_silver_coupe_on_grey",
+          "category": "silver-on-grey",
+          "ms": 2134,
+          "iou": 0.9702,
+          "dice": 0.9849,
+          "boundaryF1": 0.8679,
+          "mae": 0.0093,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_08_bike_on_busy_canyon",
+          "category": "thin-edges-busy-bg",
+          "ms": 2894,
+          "iou": 0.9839,
+          "dice": 0.9919,
+          "boundaryF1": 0.8995,
+          "mae": 0.0046,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_09_low_light_underexposed_car",
+          "category": "low-light",
+          "ms": 1926,
+          "iou": 0.9819,
+          "dice": 0.9909,
+          "boundaryF1": 0.857,
+          "mae": 0.0064,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_10_slightly_blurry_bike",
+          "category": "slightly-blurry",
+          "ms": 1995,
+          "iou": 0.985,
+          "dice": 0.9924,
+          "boundaryF1": 0.9004,
+          "mae": 0.0055,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_11_similar_blue_on_blue",
+          "category": "similar-color-fg-bg",
+          "ms": 1721,
+          "iou": 0.9635,
+          "dice": 0.9814,
+          "boundaryF1": 0.9157,
+          "mae": 0.0138,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_12_high_res_2400px_car",
+          "category": "high-resolution",
+          "ms": 1898,
+          "iou": 0.9621,
+          "dice": 0.9807,
+          "boundaryF1": 0.8018,
+          "mae": 0.0099,
+          "lowConfidence": false
+        }
+      ],
+      "realResults": [
+        {
+          "id": "real_01_white_car_white_studio",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 1992,
+          "ms": 1971,
+          "fgRatio": 24.5,
+          "edgeSoftRatio": 4,
+          "valid": true
+        },
+        {
+          "id": "real_02_white_car_snow",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 933,
+          "ms": 2097,
+          "fgRatio": 17.1,
+          "edgeSoftRatio": 3.2,
+          "valid": true
+        },
+        {
+          "id": "real_03_black_car_dark_bg",
+          "category": "black-on-dark-car",
+          "width": 1400,
+          "height": 2097,
+          "ms": 2426,
+          "fgRatio": 20.1,
+          "edgeSoftRatio": 1.3,
+          "valid": true
+        },
+        {
+          "id": "real_04_silver_car_grey_bg",
+          "category": "silver-on-grey-car",
+          "width": 1400,
+          "height": 1050,
+          "ms": 1903,
+          "fgRatio": 65.9,
+          "edgeSoftRatio": 36.6,
+          "valid": true
+        },
+        {
+          "id": "real_05_red_superbike_dark",
+          "category": "motorcycle-dark",
+          "width": 1400,
+          "height": 933,
+          "ms": 1923,
+          "fgRatio": 27.8,
+          "edgeSoftRatio": 1.9,
+          "valid": true
+        },
+        {
+          "id": "real_06_white_light_bike",
+          "category": "white-bike-light-grey",
+          "width": 1400,
+          "height": 934,
+          "ms": 1910,
+          "fgRatio": 14.8,
+          "edgeSoftRatio": 1,
+          "valid": true
+        },
+        {
+          "id": "real_07_street_bike_wall",
+          "category": "motorcycle-thin-details",
+          "width": 1400,
+          "height": 934,
+          "ms": 1778,
+          "fgRatio": 16.5,
+          "edgeSoftRatio": 1.3,
+          "valid": true
+        },
+        {
+          "id": "real_08_sport_bike_sky",
+          "category": "motorcycle-outdoor",
+          "width": 1400,
+          "height": 2139,
+          "ms": 1936,
+          "fgRatio": 23.1,
+          "edgeSoftRatio": 1.7,
+          "valid": true
+        },
+        {
+          "id": "real_09_white_ceramic_cream",
+          "category": "white-on-cream-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 1805,
+          "fgRatio": 9.9,
+          "edgeSoftRatio": 0.6,
+          "valid": true
+        },
+        {
+          "id": "real_10_dark_object_black",
+          "category": "dark-on-black-object",
+          "width": 1400,
+          "height": 1017,
+          "ms": 1813,
+          "fgRatio": 6.4,
+          "edgeSoftRatio": 6.1,
+          "valid": true
+        },
+        {
+          "id": "real_11_transparent_wine_glass",
+          "category": "transparent-glass",
+          "width": 1400,
+          "height": 933,
+          "ms": 2102,
+          "fgRatio": 27.5,
+          "edgeSoftRatio": 4.9,
+          "valid": true
+        },
+        {
+          "id": "real_12_glass_perfume_bottle",
+          "category": "translucent-reflective",
+          "width": 1400,
+          "height": 2012,
+          "ms": 2161,
+          "fgRatio": 24.2,
+          "edgeSoftRatio": 9.7,
+          "valid": true
+        },
+        {
+          "id": "real_13_portrait_fine_hair",
+          "category": "fine-hair",
+          "width": 1400,
+          "height": 1750,
+          "ms": 1644,
+          "fgRatio": 46.5,
+          "edgeSoftRatio": 1.2,
+          "valid": true
+        },
+        {
+          "id": "real_14_dog_fluffy_fur",
+          "category": "fine-fur",
+          "width": 1400,
+          "height": 2245,
+          "ms": 1704,
+          "fgRatio": 17.3,
+          "edgeSoftRatio": 2.3,
+          "valid": true
+        },
+        {
+          "id": "real_15_bicycle_thin_spokes",
+          "category": "thin-wires-spokes",
+          "width": 1400,
+          "height": 933,
+          "ms": 1854,
+          "fgRatio": 8.7,
+          "edgeSoftRatio": 10.6,
+          "valid": true
+        },
+        {
+          "id": "real_16_busy_outdoor_car",
+          "category": "busy-outdoor",
+          "width": 1400,
+          "height": 933,
+          "ms": 2155,
+          "fgRatio": 28.4,
+          "edgeSoftRatio": 0.6,
+          "valid": true
+        },
+        {
+          "id": "real_17_low_light_night_car",
+          "category": "low-light-night",
+          "width": 1400,
+          "height": 827,
+          "ms": 2883,
+          "fgRatio": 20.9,
+          "edgeSoftRatio": 1.4,
+          "valid": true
+        },
+        {
+          "id": "real_18_reflective_car_shadow",
+          "category": "shadows-reflections",
+          "width": 1400,
+          "height": 933,
+          "ms": 2290,
+          "fgRatio": 25.2,
+          "edgeSoftRatio": 2.6,
+          "valid": true
+        },
+        {
+          "id": "real_19_general_sneaker",
+          "category": "general-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 1831,
+          "fgRatio": 25,
+          "edgeSoftRatio": 0.7,
+          "valid": true
+        },
+        {
+          "id": "real_20_high_res_coupe",
+          "category": "high-res-photo",
+          "width": 2200,
+          "height": 1467,
+          "ms": 1646,
+          "fgRatio": 21.7,
+          "edgeSoftRatio": 1,
+          "valid": true
+        }
+      ]
+    },
+    "ormbg_pipeline": {
+      "key": "ormbg_pipeline",
+      "id": "onnx-community/ormbg-ONNX",
+      "dtype": "fp32",
+      "license": "Apache-2.0",
+      "sizeMb": 168,
+      "fullDataset": true,
+      "refine": true,
+      "loadMs": 377,
+      "peakRssMb": 553,
+      "summary": {
+        "gtCount": 12,
+        "realCount": 20,
+        "meanIoU": 0.9763,
+        "meanDice": 0.988,
+        "meanBoundaryF1": 0.8748,
+        "meanMAE": 0.0083,
+        "hard6MeanIoU": 0.9771,
+        "hard6MeanBoundaryF1": 0.8752,
+        "avgGtMs": 1817,
+        "avgRealMs": 1871,
+        "realValidRate": 1
+      },
+      "gtResults": [
+        {
+          "id": "gt_01_white_car_on_white",
+          "category": "white-on-white-car",
+          "ms": 1933,
+          "iou": 0.997,
+          "dice": 0.9985,
+          "boundaryF1": 0.9487,
+          "mae": 0.0026,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_02_white_porsche_on_light_grey",
+          "category": "white-on-light-grey-car",
+          "ms": 1687,
+          "iou": 0.9564,
+          "dice": 0.9777,
+          "boundaryF1": 0.8574,
+          "mae": 0.015,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_03_white_suv_on_cream",
+          "category": "white-on-cream",
+          "ms": 1954,
+          "iou": 0.9772,
+          "dice": 0.9885,
+          "boundaryF1": 0.8784,
+          "mae": 0.0058,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_04_bike_on_light_grey",
+          "category": "bike-on-light-grey",
+          "ms": 1878,
+          "iou": 0.9856,
+          "dice": 0.9927,
+          "boundaryF1": 0.9045,
+          "mae": 0.0053,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_05_black_car_on_black",
+          "category": "black-on-dark-car",
+          "ms": 1710,
+          "iou": 0.9798,
+          "dice": 0.9898,
+          "boundaryF1": 0.8194,
+          "mae": 0.0101,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_06_dark_bike_on_black",
+          "category": "dark-on-black-bike",
+          "ms": 2318,
+          "iou": 0.9719,
+          "dice": 0.9858,
+          "boundaryF1": 0.877,
+          "mae": 0.0067,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_07_silver_coupe_on_grey",
+          "category": "silver-on-grey",
+          "ms": 1909,
+          "iou": 0.9699,
+          "dice": 0.9847,
+          "boundaryF1": 0.8612,
+          "mae": 0.0098,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_08_bike_on_busy_canyon",
+          "category": "thin-edges-busy-bg",
+          "ms": 1564,
+          "iou": 0.9824,
+          "dice": 0.9911,
+          "boundaryF1": 0.8863,
+          "mae": 0.0059,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_09_low_light_underexposed_car",
+          "category": "low-light",
+          "ms": 1562,
+          "iou": 0.9817,
+          "dice": 0.9908,
+          "boundaryF1": 0.8498,
+          "mae": 0.0071,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_10_slightly_blurry_bike",
+          "category": "slightly-blurry",
+          "ms": 1446,
+          "iou": 0.9848,
+          "dice": 0.9924,
+          "boundaryF1": 0.8997,
+          "mae": 0.0061,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_11_similar_blue_on_blue",
+          "category": "similar-color-fg-bg",
+          "ms": 1664,
+          "iou": 0.9668,
+          "dice": 0.9831,
+          "boundaryF1": 0.9152,
+          "mae": 0.0146,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_12_high_res_2400px_car",
+          "category": "high-resolution",
+          "ms": 2174,
+          "iou": 0.9616,
+          "dice": 0.9804,
+          "boundaryF1": 0.7997,
+          "mae": 0.0101,
+          "lowConfidence": false
+        }
+      ],
+      "realResults": [
+        {
+          "id": "real_01_white_car_white_studio",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 1992,
+          "ms": 2089,
+          "fgRatio": 24.5,
+          "edgeSoftRatio": 4.6,
+          "valid": true
+        },
+        {
+          "id": "real_02_white_car_snow",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 933,
+          "ms": 1824,
+          "fgRatio": 17.1,
+          "edgeSoftRatio": 4,
+          "valid": true
+        },
+        {
+          "id": "real_03_black_car_dark_bg",
+          "category": "black-on-dark-car",
+          "width": 1400,
+          "height": 2097,
+          "ms": 1938,
+          "fgRatio": 20.1,
+          "edgeSoftRatio": 1.6,
+          "valid": true
+        },
+        {
+          "id": "real_04_silver_car_grey_bg",
+          "category": "silver-on-grey-car",
+          "width": 1400,
+          "height": 1050,
+          "ms": 1585,
+          "fgRatio": 66,
+          "edgeSoftRatio": 37,
+          "valid": true
+        },
+        {
+          "id": "real_05_red_superbike_dark",
+          "category": "motorcycle-dark",
+          "width": 1400,
+          "height": 933,
+          "ms": 1562,
+          "fgRatio": 27.8,
+          "edgeSoftRatio": 3.1,
+          "valid": true
+        },
+        {
+          "id": "real_06_white_light_bike",
+          "category": "white-bike-light-grey",
+          "width": 1400,
+          "height": 934,
+          "ms": 1653,
+          "fgRatio": 14.8,
+          "edgeSoftRatio": 1.4,
+          "valid": true
+        },
+        {
+          "id": "real_07_street_bike_wall",
+          "category": "motorcycle-thin-details",
+          "width": 1400,
+          "height": 934,
+          "ms": 1534,
+          "fgRatio": 16.5,
+          "edgeSoftRatio": 1.9,
+          "valid": true
+        },
+        {
+          "id": "real_08_sport_bike_sky",
+          "category": "motorcycle-outdoor",
+          "width": 1400,
+          "height": 2139,
+          "ms": 1783,
+          "fgRatio": 23,
+          "edgeSoftRatio": 1.9,
+          "valid": true
+        },
+        {
+          "id": "real_09_white_ceramic_cream",
+          "category": "white-on-cream-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 2139,
+          "fgRatio": 9.8,
+          "edgeSoftRatio": 1.1,
+          "valid": true
+        },
+        {
+          "id": "real_10_dark_object_black",
+          "category": "dark-on-black-object",
+          "width": 1400,
+          "height": 1017,
+          "ms": 2302,
+          "fgRatio": 6.2,
+          "edgeSoftRatio": 6.6,
+          "valid": true
+        },
+        {
+          "id": "real_11_transparent_wine_glass",
+          "category": "transparent-glass",
+          "width": 1400,
+          "height": 933,
+          "ms": 2338,
+          "fgRatio": 27.5,
+          "edgeSoftRatio": 5.1,
+          "valid": true
+        },
+        {
+          "id": "real_12_glass_perfume_bottle",
+          "category": "translucent-reflective",
+          "width": 1400,
+          "height": 2012,
+          "ms": 2063,
+          "fgRatio": 24.1,
+          "edgeSoftRatio": 10.7,
+          "valid": true
+        },
+        {
+          "id": "real_13_portrait_fine_hair",
+          "category": "fine-hair",
+          "width": 1400,
+          "height": 1750,
+          "ms": 1814,
+          "fgRatio": 46.5,
+          "edgeSoftRatio": 1.4,
+          "valid": true
+        },
+        {
+          "id": "real_14_dog_fluffy_fur",
+          "category": "fine-fur",
+          "width": 1400,
+          "height": 2245,
+          "ms": 1991,
+          "fgRatio": 17.3,
+          "edgeSoftRatio": 2.5,
+          "valid": true
+        },
+        {
+          "id": "real_15_bicycle_thin_spokes",
+          "category": "thin-wires-spokes",
+          "width": 1400,
+          "height": 933,
+          "ms": 1530,
+          "fgRatio": 8.3,
+          "edgeSoftRatio": 12.7,
+          "valid": true
+        },
+        {
+          "id": "real_16_busy_outdoor_car",
+          "category": "busy-outdoor",
+          "width": 1400,
+          "height": 933,
+          "ms": 1606,
+          "fgRatio": 28.4,
+          "edgeSoftRatio": 0.9,
+          "valid": true
+        },
+        {
+          "id": "real_17_low_light_night_car",
+          "category": "low-light-night",
+          "width": 1400,
+          "height": 827,
+          "ms": 1874,
+          "fgRatio": 20.9,
+          "edgeSoftRatio": 1.8,
+          "valid": true
+        },
+        {
+          "id": "real_18_reflective_car_shadow",
+          "category": "shadows-reflections",
+          "width": 1400,
+          "height": 933,
+          "ms": 1702,
+          "fgRatio": 25.2,
+          "edgeSoftRatio": 3.2,
+          "valid": true
+        },
+        {
+          "id": "real_19_general_sneaker",
+          "category": "general-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 1924,
+          "fgRatio": 25,
+          "edgeSoftRatio": 1.5,
+          "valid": true
+        },
+        {
+          "id": "real_20_high_res_coupe",
+          "category": "high-res-photo",
+          "width": 2200,
+          "height": 1467,
+          "ms": 2164,
+          "fgRatio": 21.7,
+          "edgeSoftRatio": 1.3,
+          "valid": true
+        }
+      ]
+    },
+    "birefnet_lite": {
+      "key": "birefnet_lite",
+      "id": "onnx-community/BiRefNet_lite-ONNX",
+      "dtype": "fp32",
+      "license": "MIT",
+      "sizeMb": 214,
+      "fullDataset": false,
+      "refine": true,
+      "loadMs": 3720,
+      "peakRssMb": 690,
+      "summary": {
+        "gtCount": 6,
+        "realCount": 10,
+        "meanIoU": 0.9303,
+        "meanDice": 0.9632,
+        "meanBoundaryF1": 0.8013,
+        "meanMAE": 0.0207,
+        "hard6MeanIoU": 0.9303,
+        "hard6MeanBoundaryF1": 0.8013,
+        "avgGtMs": 14973,
+        "avgRealMs": 16195,
+        "realValidRate": 1
+      },
+      "gtResults": [
+        {
+          "id": "gt_01_white_car_on_white",
+          "category": "white-on-white-car",
+          "ms": 14963,
+          "iou": 0.8691,
+          "dice": 0.9299,
+          "boundaryF1": 0.6939,
+          "mae": 0.0411,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_02_white_porsche_on_light_grey",
+          "category": "white-on-light-grey-car",
+          "ms": 12782,
+          "iou": 0.936,
+          "dice": 0.9669,
+          "boundaryF1": 0.77,
+          "mae": 0.0173,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_03_white_suv_on_cream",
+          "category": "white-on-cream",
+          "ms": 16812,
+          "iou": 0.9843,
+          "dice": 0.9921,
+          "boundaryF1": 0.8824,
+          "mae": 0.0056,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_05_black_car_on_black",
+          "category": "black-on-dark-car",
+          "ms": 16505,
+          "iou": 0.8637,
+          "dice": 0.9268,
+          "boundaryF1": 0.7481,
+          "mae": 0.0391,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_07_silver_coupe_on_grey",
+          "category": "silver-on-grey",
+          "ms": 13879,
+          "iou": 0.9407,
+          "dice": 0.9694,
+          "boundaryF1": 0.7918,
+          "mae": 0.0166,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_08_bike_on_busy_canyon",
+          "category": "thin-edges-busy-bg",
+          "ms": 14897,
+          "iou": 0.9881,
+          "dice": 0.994,
+          "boundaryF1": 0.9219,
+          "mae": 0.0046,
+          "lowConfidence": false
+        }
+      ],
+      "realResults": [
+        {
+          "id": "real_01_white_car_white_studio",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 1992,
+          "ms": 16371,
+          "fgRatio": 18.5,
+          "edgeSoftRatio": 0.8,
+          "valid": true
+        },
+        {
+          "id": "real_03_black_car_dark_bg",
+          "category": "black-on-dark-car",
+          "width": 1400,
+          "height": 2097,
+          "ms": 16404,
+          "fgRatio": 18.7,
+          "edgeSoftRatio": 0.8,
+          "valid": true
+        },
+        {
+          "id": "real_06_white_light_bike",
+          "category": "white-bike-light-grey",
+          "width": 1400,
+          "height": 934,
+          "ms": 16019,
+          "fgRatio": 15,
+          "edgeSoftRatio": 1,
+          "valid": true
+        },
+        {
+          "id": "real_09_white_ceramic_cream",
+          "category": "white-on-cream-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 16361,
+          "fgRatio": 9.9,
+          "edgeSoftRatio": 0.9,
+          "valid": true
+        },
+        {
+          "id": "real_10_dark_object_black",
+          "category": "dark-on-black-object",
+          "width": 1400,
+          "height": 1017,
+          "ms": 15345,
+          "fgRatio": 18.2,
+          "edgeSoftRatio": 3,
+          "valid": true
+        },
+        {
+          "id": "real_11_transparent_wine_glass",
+          "category": "transparent-glass",
+          "width": 1400,
+          "height": 933,
+          "ms": 14931,
+          "fgRatio": 28.8,
+          "edgeSoftRatio": 1.5,
+          "valid": true
+        },
+        {
+          "id": "real_12_glass_perfume_bottle",
+          "category": "translucent-reflective",
+          "width": 1400,
+          "height": 2012,
+          "ms": 14199,
+          "fgRatio": 33.8,
+          "edgeSoftRatio": 1.5,
+          "valid": true
+        },
+        {
+          "id": "real_13_portrait_fine_hair",
+          "category": "fine-hair",
+          "width": 1400,
+          "height": 1750,
+          "ms": 14620,
+          "fgRatio": 46.4,
+          "edgeSoftRatio": 1.2,
+          "valid": true
+        },
+        {
+          "id": "real_14_dog_fluffy_fur",
+          "category": "fine-fur",
+          "width": 1400,
+          "height": 2245,
+          "ms": 20539,
+          "fgRatio": 17.3,
+          "edgeSoftRatio": 1.2,
+          "valid": true
+        },
+        {
+          "id": "real_15_bicycle_thin_spokes",
+          "category": "thin-wires-spokes",
+          "width": 1400,
+          "height": 933,
+          "ms": 17157,
+          "fgRatio": 12.4,
+          "edgeSoftRatio": 8.5,
+          "valid": true
+        }
+      ]
+    },
+    "ben2": {
+      "key": "ben2",
+      "id": "onnx-community/BEN2-ONNX",
+      "dtype": "fp16",
+      "license": "MIT",
+      "sizeMb": 209,
+      "fullDataset": false,
+      "refine": true,
+      "loadMs": 3449,
+      "peakRssMb": 909,
+      "summary": {
+        "gtCount": 6,
+        "realCount": 10,
+        "meanIoU": 0.9398,
+        "meanDice": 0.9685,
+        "meanBoundaryF1": 0.7699,
+        "meanMAE": 0.0182,
+        "hard6MeanIoU": 0.9398,
+        "hard6MeanBoundaryF1": 0.7699,
+        "avgGtMs": 20689,
+        "avgRealMs": 22246,
+        "realValidRate": 1
+      },
+      "gtResults": [
+        {
+          "id": "gt_01_white_car_on_white",
+          "category": "white-on-white-car",
+          "ms": 24038,
+          "iou": 0.8662,
+          "dice": 0.9283,
+          "boundaryF1": 0.6677,
+          "mae": 0.0421,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_02_white_porsche_on_light_grey",
+          "category": "white-on-light-grey-car",
+          "ms": 19519,
+          "iou": 0.9525,
+          "dice": 0.9756,
+          "boundaryF1": 0.7781,
+          "mae": 0.0146,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_03_white_suv_on_cream",
+          "category": "white-on-cream",
+          "ms": 19743,
+          "iou": 0.9704,
+          "dice": 0.985,
+          "boundaryF1": 0.7686,
+          "mae": 0.0066,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_05_black_car_on_black",
+          "category": "black-on-dark-car",
+          "ms": 19628,
+          "iou": 0.9107,
+          "dice": 0.9533,
+          "boundaryF1": 0.7389,
+          "mae": 0.0271,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_07_silver_coupe_on_grey",
+          "category": "silver-on-grey",
+          "ms": 20571,
+          "iou": 0.9548,
+          "dice": 0.9769,
+          "boundaryF1": 0.7754,
+          "mae": 0.0137,
+          "lowConfidence": false
+        },
+        {
+          "id": "gt_08_bike_on_busy_canyon",
+          "category": "thin-edges-busy-bg",
+          "ms": 20635,
+          "iou": 0.9843,
+          "dice": 0.9921,
+          "boundaryF1": 0.8907,
+          "mae": 0.0051,
+          "lowConfidence": false
+        }
+      ],
+      "realResults": [
+        {
+          "id": "real_01_white_car_white_studio",
+          "category": "white-on-white-car",
+          "width": 1400,
+          "height": 1992,
+          "ms": 21183,
+          "fgRatio": 18.3,
+          "edgeSoftRatio": 1.1,
+          "valid": true
+        },
+        {
+          "id": "real_03_black_car_dark_bg",
+          "category": "black-on-dark-car",
+          "width": 1400,
+          "height": 2097,
+          "ms": 22134,
+          "fgRatio": 18.9,
+          "edgeSoftRatio": 1.4,
+          "valid": true
+        },
+        {
+          "id": "real_06_white_light_bike",
+          "category": "white-bike-light-grey",
+          "width": 1400,
+          "height": 934,
+          "ms": 22222,
+          "fgRatio": 14.7,
+          "edgeSoftRatio": 1.3,
+          "valid": true
+        },
+        {
+          "id": "real_09_white_ceramic_cream",
+          "category": "white-on-cream-object",
+          "width": 1400,
+          "height": 933,
+          "ms": 23657,
+          "fgRatio": 9.8,
+          "edgeSoftRatio": 1,
+          "valid": true
+        },
+        {
+          "id": "real_10_dark_object_black",
+          "category": "dark-on-black-object",
+          "width": 1400,
+          "height": 1017,
+          "ms": 22276,
+          "fgRatio": 17.7,
+          "edgeSoftRatio": 3.4,
+          "valid": true
+        },
+        {
+          "id": "real_11_transparent_wine_glass",
+          "category": "transparent-glass",
+          "width": 1400,
+          "height": 933,
+          "ms": 23608,
+          "fgRatio": 35.1,
+          "edgeSoftRatio": 6.8,
+          "valid": true
+        },
+        {
+          "id": "real_12_glass_perfume_bottle",
+          "category": "translucent-reflective",
+          "width": 1400,
+          "height": 2012,
+          "ms": 20172,
+          "fgRatio": 33.9,
+          "edgeSoftRatio": 1.8,
+          "valid": true
+        },
+        {
+          "id": "real_13_portrait_fine_hair",
+          "category": "fine-hair",
+          "width": 1400,
+          "height": 1750,
+          "ms": 22118,
+          "fgRatio": 46.2,
+          "edgeSoftRatio": 1.1,
+          "valid": true
+        },
+        {
+          "id": "real_14_dog_fluffy_fur",
+          "category": "fine-fur",
+          "width": 1400,
+          "height": 2245,
+          "ms": 22940,
+          "fgRatio": 16.8,
+          "edgeSoftRatio": 1.5,
+          "valid": true
+        },
+        {
+          "id": "real_15_bicycle_thin_spokes",
+          "category": "thin-wires-spokes",
+          "width": 1400,
+          "height": 933,
+          "ms": 22152,
+          "fgRatio": 12.2,
+          "edgeSoftRatio": 9.2,
+          "valid": true
+        }
+      ]
+    }
+  }
+}

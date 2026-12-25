@@ -1,0 +1,441 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  Brush,
+  Eraser,
+  Undo2,
+  Redo2,
+  Eye,
+  X,
+  Check,
+  Loader2,
+  RotateCcw,
+} from 'lucide-react';
+
+/**
+ * Optional Manual Mask Correction Modal:
+ * - Restore Subject brush (paints original pixels back onto cutout)
+ * - Remove Background brush (erases alpha to transparent)
+ * - Adjustable brush size
+ * - Undo / Redo stack
+ * - Original image preview overlay toggle
+ * - Transparent checkerboard preview
+ */
+export default function MaskRefineModal({
+  open,
+  onClose,
+  originalUrl,
+  cutoutUrl,
+  projectId,
+  onSaved,
+}) {
+  const displayCanvasRef = useRef(null);
+  const workCanvasRef = useRef(null); // holds current RGBA cutout
+  const origCanvasRef = useRef(null); // holds aligned original image
+  const historyRef = useRef([]);
+  const historyIdxRef = useRef(-1);
+  const drawingRef = useRef(false);
+  const lastPtRef = useRef(null);
+
+  const [mode, setMode] = useState('restore'); // 'restore' | 'erase'
+  const [brushSize, setBrushSize] = useState(36);
+  const [showOriginalOverlay, setShowOriginalOverlay] = useState(false);
+  const [loadingImages, setLoadingImages] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+
+  const syncHistoryFlags = () => {
+    setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
+  };
+
+  const renderDisplay = (overlayOrig = showOriginalOverlay) => {
+    const disp = displayCanvasRef.current;
+    const work = workCanvasRef.current;
+    const orig = origCanvasRef.current;
+    if (!disp || !work) return;
+    const ctx = disp.getContext('2d');
+    ctx.clearRect(0, 0, disp.width, disp.height);
+    if (overlayOrig && orig) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(orig, 0, 0, disp.width, disp.height);
+      ctx.restore();
+    }
+    ctx.drawImage(work, 0, 0, disp.width, disp.height);
+  };
+
+  const pushHistory = () => {
+    const work = workCanvasRef.current;
+    if (!work) return;
+    const ctx = work.getContext('2d', { willReadFrequently: true });
+    const snap = ctx.getImageData(0, 0, work.width, work.height);
+    const trimmed = historyRef.current.slice(0, historyIdxRef.current + 1);
+    trimmed.push(snap);
+    if (trimmed.length > 20) trimmed.shift();
+    historyRef.current = trimmed;
+    historyIdxRef.current = trimmed.length - 1;
+    syncHistoryFlags();
+  };
+
+  useEffect(() => {
+    if (!open || !originalUrl || !cutoutUrl) return;
+    let cancelled = false;
+    setLoadingImages(true);
+    setError('');
+
+    const loadImg = (src) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(`Could not load image for mask editor.`));
+        img.src = src;
+      });
+
+    Promise.all([loadImg(originalUrl), loadImg(cutoutUrl)])
+      .then(([origImg, cutImg]) => {
+        if (cancelled) return;
+        // Cap interactive editing canvas at 1600px longest side for instant brush responsiveness
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(cutImg.naturalWidth, cutImg.naturalHeight));
+        const w = Math.max(64, Math.round(cutImg.naturalWidth * scale));
+        const h = Math.max(64, Math.round(cutImg.naturalHeight * scale));
+
+        const work = document.createElement('canvas');
+        work.width = w;
+        work.height = h;
+        work.getContext('2d', { willReadFrequently: true }).drawImage(cutImg, 0, 0, w, h);
+        workCanvasRef.current = work;
+
+        const orig = document.createElement('canvas');
+        orig.width = w;
+        orig.height = h;
+        orig.getContext('2d', { willReadFrequently: true }).drawImage(origImg, 0, 0, w, h);
+        origCanvasRef.current = orig;
+
+        const disp = displayCanvasRef.current;
+        if (disp) {
+          disp.width = w;
+          disp.height = h;
+        }
+
+        historyRef.current = [];
+        historyIdxRef.current = -1;
+        pushHistory();
+        renderDisplay(false);
+        setLoadingImages(false);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message);
+          setLoadingImages(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, originalUrl, cutoutUrl]);
+
+  useEffect(() => {
+    if (!loadingImages && open) {
+      renderDisplay(showOriginalOverlay);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOriginalOverlay]);
+
+  if (!open) return null;
+
+  const getCanvasPoint = (e) => {
+    const disp = displayCanvasRef.current;
+    const rect = disp.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * disp.width,
+      y: ((e.clientY - rect.top) / rect.height) * disp.height,
+    };
+  };
+
+  const applyStroke = (p0, p1) => {
+    const work = workCanvasRef.current;
+    const orig = origCanvasRef.current;
+    if (!work || !orig) return;
+    const ctx = work.getContext('2d', { willReadFrequently: true });
+    const radius = Math.max(4, (brushSize / 1000) * Math.max(work.width, work.height));
+
+    const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const steps = Math.max(1, Math.ceil(dist / Math.max(2, radius * 0.25)));
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const cx = p0.x + (p1.x - p0.x) * t;
+      const cy = p0.y + (p1.y - p0.y) * t;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.closePath();
+
+      if (mode === 'erase') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+        ctx.fill();
+      } else {
+        ctx.clip();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(orig, 0, 0, work.width, work.height);
+      }
+      ctx.restore();
+    }
+
+    renderDisplay(showOriginalOverlay);
+  };
+
+  const handlePointerDown = (e) => {
+    if (loadingImages) return;
+    e.preventDefault();
+    drawingRef.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const pt = getCanvasPoint(e);
+    lastPtRef.current = pt;
+    applyStroke(pt, pt);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!drawingRef.current || !lastPtRef.current) return;
+    const pt = getCanvasPoint(e);
+    applyStroke(lastPtRef.current, pt);
+    lastPtRef.current = pt;
+  };
+
+  const handlePointerUp = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    lastPtRef.current = null;
+    pushHistory();
+  };
+
+  const handleUndo = () => {
+    if (historyIdxRef.current <= 0) return;
+    historyIdxRef.current -= 1;
+    const snap = historyRef.current[historyIdxRef.current];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(showOriginalOverlay);
+    syncHistoryFlags();
+  };
+
+  const handleRedo = () => {
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    historyIdxRef.current += 1;
+    const snap = historyRef.current[historyIdxRef.current];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(showOriginalOverlay);
+    syncHistoryFlags();
+  };
+
+  const handleReset = () => {
+    if (historyRef.current.length === 0) return;
+    historyIdxRef.current = 0;
+    const snap = historyRef.current[0];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(showOriginalOverlay);
+    syncHistoryFlags();
+  };
+
+  const handleSave = async () => {
+    if (!workCanvasRef.current || !projectId) return;
+    setSaving(true);
+    setError('');
+    try {
+      const blob = await new Promise((resolve) =>
+        workCanvasRef.current.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (!blob) throw new Error('Failed to encode refined PNG.');
+
+      const fd = new FormData();
+      fd.append('image', blob, `refined_${projectId}.png`);
+      const res = await fetch(`/api/projects/${projectId}/mask`, {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save refined mask.');
+      onSaved?.(data.cutoutUrl);
+      onClose?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manual Mask Correction"
+      data-testid="mask-refine-modal"
+    >
+      <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Header */}
+        <div className="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display font-bold text-base text-text-primary">
+              Manual Mask Correction
+            </h2>
+            <p className="text-xs text-text-secondary">
+              Paint to restore missed subject areas or erase remaining background fragments.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close mask editor"
+            className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-gray-100"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Toolbar */}
+        <div className="px-5 py-2.5 border-b border-gray-200 bg-bg-subtle flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMode('restore')}
+              data-testid="mask-brush-restore"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                mode === 'restore'
+                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                  : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+              }`}
+            >
+              <Brush className="w-3.5 h-3.5" /> Restore Subject
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('erase')}
+              data-testid="mask-brush-erase"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                mode === 'erase'
+                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                  : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+              }`}
+            >
+              <Eraser className="w-3.5 h-3.5" /> Remove Background
+            </button>
+
+            <div className="flex items-center gap-2 pl-2 border-l border-gray-200">
+              <label htmlFor="maskBrushSize" className="text-xs text-text-secondary">
+                Brush
+              </label>
+              <input
+                id="maskBrushSize"
+                type="range"
+                min={8}
+                max={120}
+                value={brushSize}
+                onChange={(e) => setBrushSize(Number(e.target.value))}
+                className="w-24 accent-[#0284C7]"
+              />
+              <span className="text-xs font-mono text-text-primary w-8">{brushSize}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowOriginalOverlay((v) => !v)}
+              data-testid="mask-toggle-original"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${
+                showOriginalOverlay
+                  ? 'bg-accent-soft text-accent border-accent'
+                  : 'bg-white text-text-secondary border-gray-200'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" /> Original Ghost
+            </button>
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={handleUndo}
+              title="Undo"
+              data-testid="mask-undo-btn"
+              className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-primary disabled:opacity-35"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={handleRedo}
+              title="Redo"
+              data-testid="mask-redo-btn"
+              className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-primary disabled:opacity-35"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              title="Reset edits"
+              className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-secondary hover:text-text-primary"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive Canvas */}
+        <div className="flex-1 overflow-auto p-4 bg-[#EEF0F4] flex items-center justify-center min-h-[340px]">
+          {error ? (
+            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="relative max-w-full max-h-[60vh] rounded-xl overflow-hidden border border-gray-300 checkerboard shadow-sm">
+            {loadingImages ? (
+              <div className="w-[520px] max-w-full h-[320px] flex items-center justify-center gap-2 text-xs text-text-secondary">
+                <Loader2 className="w-5 h-5 animate-spin text-accent" /> Loading cutout canvas...
+              </div>
+            ) : null}
+            <canvas
+              ref={displayCanvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              data-testid="mask-refine-canvas"
+              className={`block max-w-full max-h-[60vh] w-auto h-auto touch-none cursor-crosshair ${
+                loadingImages ? 'hidden' : ''
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-gray-200 bg-white flex items-center justify-end gap-2.5">
+          <button type="button" onClick={onClose} className="btn-outline !py-2 text-xs">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={loadingImages || saving}
+            onClick={handleSave}
+            data-testid="mask-save-btn"
+            className="btn-primary !py-2 text-xs"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+            {saving ? 'Saving Refined Cutout...' : 'Apply Refined Mask'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

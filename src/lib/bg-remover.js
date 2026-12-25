@@ -1,39 +1,144 @@
 import path from 'path';
 import fs from 'fs';
-import sharp from 'sharp';
+import { createRequire } from 'module';
 
-export const AI_MODEL_ID = process.env.AUTOCUT_MODEL_ID || 'onnx-community/ormbg-ONNX';
+export const AI_MODEL_ID =
+  process.env.AUTOCUT_MODEL_ID || 'onnx-community/BiRefNet_lite-ONNX';
+export const AI_MODEL_DTYPE = process.env.AUTOCUT_MODEL_DTYPE || 'fp32';
+export const AI_MODEL_LICENSE = AI_MODEL_ID.toLowerCase().includes('birefnet')
+  ? 'MIT'
+  : AI_MODEL_ID.toLowerCase().includes('ben2')
+    ? 'MIT'
+    : 'Apache-2.0';
 export const AI_MODEL_CACHE_DIR = path.resolve(
   process.cwd(),
   process.env.AUTOCUT_MODEL_CACHE_DIR || '.models-cache'
 );
 
-async function getEngine() {
-  if (global._autoCutBgEngine) {
-    return global._autoCutBgEngine;
+const AI_TIMEOUT_MS = Number(process.env.AUTOCUT_AI_TIMEOUT_MS || 90000);
+const MAX_QUEUE_LENGTH = Number(process.env.AUTOCUT_MAX_QUEUE || 12);
+
+// Singleton persistent worker + serialized queue (prevents RAM exhaustion under concurrent load)
+const state =
+  global._tswAiWorkerState ||
+  (global._tswAiWorkerState = {
+    worker: null,
+    ready: false,
+    hardwareBackend: 'cpu',
+    nextId: 1,
+    activeJob: null,
+    queue: [],
+  });
+
+function getWorkerScriptPath() {
+  const parts = [process.cwd(), 'src', 'lib', 'ai-worker.mjs'];
+  return path.resolve(...parts);
+}
+
+function spawnWorker() {
+  if (state.worker) return state.worker;
+
+  const nodeRequire = createRequire(import.meta.url);
+  const { Worker } = nodeRequire('worker_threads');
+  const workerPath = getWorkerScriptPath();
+  const worker = new Worker(workerPath, {
+    workerData: {
+      modelId: AI_MODEL_ID,
+      dtype: AI_MODEL_DTYPE,
+      cacheDir: AI_MODEL_CACHE_DIR,
+    },
+  });
+
+  worker.on('message', (msg) => {
+    const job = state.activeJob;
+    if (!job || job.id !== msg?.id) return;
+
+    clearTimeout(job.timer);
+    state.activeJob = null;
+
+    if (msg.ok) {
+      state.ready = true;
+      if (msg.result?.hardwareBackend) {
+        state.hardwareBackend = msg.result.hardwareBackend;
+      }
+      const res = {
+        ...msg.result,
+        pngBuffer: Buffer.from(msg.result.pngBuffer),
+      };
+      job.resolve(res);
+    } else {
+      job.reject(new Error(msg.error || 'Local AI worker failed.'));
+    }
+
+    drainQueue();
+  });
+
+  worker.on('error', (err) => {
+    const job = state.activeJob;
+    state.worker = null;
+    state.ready = false;
+    state.activeJob = null;
+    if (job) {
+      clearTimeout(job.timer);
+      job.reject(new Error(`AI worker error: ${err.message}`));
+    }
+    drainQueue();
+  });
+
+  worker.on('exit', (code) => {
+    if (state.worker === worker) {
+      state.worker = null;
+      state.ready = false;
+    }
+    if (state.activeJob && code !== 0) {
+      const job = state.activeJob;
+      state.activeJob = null;
+      clearTimeout(job.timer);
+      job.reject(new Error(`AI worker exited unexpectedly (code ${code}).`));
+      drainQueue();
+    }
+  });
+
+  state.worker = worker;
+  return worker;
+}
+
+function drainQueue() {
+  if (state.activeJob || state.queue.length === 0) return;
+
+  const job = state.queue.shift();
+  state.activeJob = job;
+
+  let worker;
+  try {
+    worker = spawnWorker();
+  } catch (err) {
+    state.activeJob = null;
+    job.reject(err);
+    drainQueue();
+    return;
   }
 
-  if (!global._autoCutBgEnginePromise) {
-    global._autoCutBgEnginePromise = (async () => {
-      const { AutoModel, AutoProcessor, RawImage, env } = await import('@huggingface/transformers');
-      env.cacheDir = AI_MODEL_CACHE_DIR;
-      env.allowLocalModels = true;
+  job.timer = setTimeout(() => {
+    if (state.activeJob !== job) return;
+    state.activeJob = null;
+    const staleWorker = state.worker;
+    state.worker = null;
+    state.ready = false;
+    staleWorker?.terminate().catch(() => {});
+    job.reject(
+      new Error(
+        `Background removal timed out after ${Math.round(AI_TIMEOUT_MS / 1000)}s. Try a smaller image or retry.`
+      )
+    );
+    drainQueue();
+  }, AI_TIMEOUT_MS);
 
-      const [model, processor] = await Promise.all([
-        AutoModel.from_pretrained(AI_MODEL_ID, { dtype: 'fp32' }),
-        AutoProcessor.from_pretrained(AI_MODEL_ID),
-      ]);
-
-      const engine = { model, processor, RawImage };
-      global._autoCutBgEngine = engine;
-      return engine;
-    })().catch((err) => {
-      global._autoCutBgEnginePromise = null;
-      throw err;
-    });
-  }
-
-  return global._autoCutBgEnginePromise;
+  const ab = job.inputBuffer.buffer.slice(
+    job.inputBuffer.byteOffset,
+    job.inputBuffer.byteOffset + job.inputBuffer.byteLength
+  );
+  worker.postMessage({ id: job.id, type: 'remove-bg', buffer: ab }, [ab]);
 }
 
 export function getAiModelStatus() {
@@ -41,80 +146,33 @@ export function getAiModelStatus() {
   const cached = fs.existsSync(cachedDir);
   return {
     modelId: AI_MODEL_ID,
-    engine: 'local-onnx-cpu',
-    loaded: Boolean(global._autoCutBgEngine),
+    dtype: AI_MODEL_DTYPE,
+    license: AI_MODEL_LICENSE,
+    engine: `local-onnx-${state.hardwareBackend}`,
+    hardware: state.hardwareBackend,
+    workerActive: Boolean(state.worker),
+    loaded: state.ready,
+    queueLength: state.queue.length + (state.activeJob ? 1 : 0),
     cached,
   };
 }
 
 /**
- * Runs genuine local neural network background removal (ORMBG ONNX) on CPU.
- * Returns a transparent RGBA PNG buffer matching the oriented source dimensions.
+ * Queues a non-blocking local AI background removal job on the isolated worker thread.
+ * Handles concurrency safely (1 active inference at a time) with timeout & crash recovery.
  */
 export async function removeBackgroundLocal(inputBuffer) {
-  const startedAt = Date.now();
-
-  // Normalize EXIF orientation and cap ultra-huge inputs at 2400px longest side for responsive server memory
-  const normalized = await sharp(inputBuffer)
-    .rotate()
-    .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-    .removeAlpha()
-    .toColorspace('srgb')
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  const { data: rgbData, info } = normalized;
-  const { width, height, channels } = info;
-
-  const { model, processor, RawImage } = await getEngine();
-
-  // Construct RawImage directly from normalized sRGB pixels
-  const rawImg = new RawImage(new Uint8ClampedArray(rgbData), width, height, channels);
-
-  const { pixel_values } = await processor(rawImg);
-  const outputs = await model({ pixel_values });
-  const alphaTensor = outputs.alphas || outputs.output || outputs[Object.keys(outputs)[0]];
-
-  if (!alphaTensor) {
-    throw new Error('Local AI model did not return an alpha matte tensor.');
+  if (!Buffer.isBuffer(inputBuffer) || inputBuffer.length === 0) {
+    throw new Error('Empty image buffer provided.');
   }
 
-  const maskImg = await RawImage.fromTensor(alphaTensor[0].mul(255).to('uint8')).resize(
-    width,
-    height
-  );
-
-  // Merge original sRGB pixels with predicted alpha matte into crisp RGBA PNG
-  const pixelCount = width * height;
-  const rgba = Buffer.allocUnsafe(pixelCount * 4);
-  let transparentPixels = 0;
-
-  for (let i = 0; i < pixelCount; i++) {
-    const srcIdx = i * channels;
-    const dstIdx = i * 4;
-    const alpha = maskImg.data[i];
-    rgba[dstIdx] = rgbData[srcIdx];
-    rgba[dstIdx + 1] = rgbData[srcIdx + 1];
-    rgba[dstIdx + 2] = rgbData[srcIdx + 2];
-    rgba[dstIdx + 3] = alpha;
-    if (alpha < 25) transparentPixels++;
+  if (state.queue.length >= MAX_QUEUE_LENGTH) {
+    throw new Error('AI processing queue is currently full. Please retry in a few seconds.');
   }
 
-  const pngBuffer = await sharp(rgba, {
-    raw: { width, height, channels: 4 },
-  })
-    .png({ compressionLevel: 7, adaptiveFiltering: true })
-    .toBuffer();
-
-  const processingMs = Date.now() - startedAt;
-  const transparentRatio = Math.round((transparentPixels / Math.max(1, pixelCount)) * 1000) / 10;
-
-  return {
-    pngBuffer,
-    width,
-    height,
-    processingMs,
-    modelId: AI_MODEL_ID,
-    transparentRatio,
-  };
+  return new Promise((resolve, reject) => {
+    const id = state.nextId++;
+    state.queue.push({ id, inputBuffer, resolve, reject, timer: null });
+    drainQueue();
+  });
 }

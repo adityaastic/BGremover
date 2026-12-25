@@ -9,6 +9,8 @@
     "seed": "node scripts/seed.mjs",
     "download:model": "node scripts/download-model.mjs",
     "gen:assets": "node scripts/generate-autocut-assets.mjs",
+    "dataset:ai": "node scripts/build-benchmark-dataset.mjs",
+    "benchmark:ai": "node scripts/benchmark-ai.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

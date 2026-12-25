@@ -22,7 +22,8 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     expect(health.brand).toBe('TSW Auto AI');
     expect(health.dbState).toBe('connected');
     expect(health.storage.configured).toBe(true);
-    expect(health.ai.engine).toBe('local-onnx-cpu');
+    expect(health.ai.engine).toMatch(/^local-onnx-/);
+    expect(health.ai.license).toBeTruthy();
 
     await page.goto('/');
     await expect(
@@ -68,6 +69,7 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
   test('3. Upload Car -> Real Local AI BG Removal -> Transparent PNG -> Backgrounds -> Before/After -> 500KB Limit', async ({
     page,
   }) => {
+    test.setTimeout(180000);
     // Sign in
     await page.goto('/login');
     await page.fill('#loginEmail', TEST_EMAIL);
@@ -77,7 +79,7 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
 
     // Upload Car image directly from Dashboard
     await page.setInputFiles('[data-testid="dashboard-file-input"]', CAR_SAMPLE);
-    await page.waitForURL('**/editor/*', { timeout: 60000 });
+    await page.waitForURL('**/editor/*', { timeout: 95000 });
 
     firstProjectId = page.url().split('/editor/')[1].split('?')[0];
     expect(firstProjectId).toMatch(/^[0-9a-fA-F]{24}$/);
@@ -125,6 +127,29 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     await page.getByTestId('bg-preset-white-cyclorama').click();
     await expect(page.getByTestId('editor-active-bg-label')).toContainText('Pure White Studio');
 
+    // Test optional Manual Mask Correction modal (Restore / Erase / Undo / Redo / Save)
+    await page.getByTestId('editor-refine-mask-btn').click();
+    await expect(page.getByTestId('mask-refine-modal')).toBeVisible();
+    const maskCanvas = page.getByTestId('mask-refine-canvas');
+    await expect(maskCanvas).toBeVisible({ timeout: 20000 });
+    await page.getByTestId('mask-brush-erase').click();
+    await page.getByTestId('mask-toggle-original').click();
+    const box = await maskCanvas.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 50, box.y + 40);
+      await page.mouse.up();
+    }
+    await expect(page.getByTestId('mask-undo-btn')).toBeEnabled();
+    await page.getByTestId('mask-undo-btn').click();
+    await expect(page.getByTestId('mask-redo-btn')).toBeEnabled();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/mask') && r.request().method() === 'POST' && r.status() === 200),
+      page.getByTestId('mask-save-btn').click(),
+    ]);
+    await expect(page.getByTestId('mask-refine-modal')).toBeHidden();
+
     // Test Before/After slider toggle
     await page.getByTestId('editor-compare-toggle').click();
     await expect(page.getByTestId('editor-compare-slider')).toBeVisible();
@@ -165,6 +190,7 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
   });
 
   test('4. Upload Bike (2nd Free) + 3rd Vehicle ($0.29 Billable & HD Export Unlocked)', async ({ page }) => {
+    test.setTimeout(210000);
     await page.goto('/login');
     await page.fill('#loginEmail', TEST_EMAIL);
     await page.fill('#loginPassword', TEST_PASS);
@@ -174,7 +200,7 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     // Open Editor in Bike mode and upload Bike image (2nd free image)
     await page.goto('/editor?vehicle=bike');
     await page.setInputFiles('[data-testid="editor-vehicle-input"]', BIKE_SAMPLE);
-    await page.waitForURL('**/editor/*', { timeout: 60000 });
+    await page.waitForURL('**/editor/*', { timeout: 95000 });
     await expect(page.getByTestId('editor-cutout-img')).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId('editor-free-remaining')).toContainText('0 / 2');
     await expect(page.getByTestId('editor-total-processed')).toContainText('2');
@@ -183,7 +209,7 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     // Upload 3rd image (Car) -> should trigger $0.29 billable usage tracking & unlock HD download
     await page.goto('/editor?vehicle=car');
     await page.setInputFiles('[data-testid="editor-vehicle-input"]', CAR_SAMPLE);
-    await page.waitForURL('**/editor/*', { timeout: 60000 });
+    await page.waitForURL('**/editor/*', { timeout: 95000 });
     await expect(page.getByTestId('editor-cutout-img')).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId('editor-free-remaining')).toContainText('0 / 2');
     await expect(page.getByTestId('editor-total-processed')).toContainText('3');

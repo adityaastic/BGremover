@@ -15,10 +15,10 @@ import { removeBackgroundLocal } from '@/lib/bg-remover';
 import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const ALLOWED_VEHICLE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
-const MAX_VEHICLE_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_VEHICLE_BYTES = 25 * 1024 * 1024; // 25 MB high-res support
 
 function serializeProject(p) {
   return {
@@ -85,7 +85,7 @@ export async function POST(request) {
 
     if (file.size <= 0 || file.size > MAX_VEHICLE_BYTES) {
       return NextResponse.json(
-        { error: 'Image file must be under 15 MB.' },
+        { error: 'Image file must be under 25 MB.' },
         { status: 400 }
       );
     }
@@ -215,8 +215,16 @@ export async function POST(request) {
         usage: formatUsageSummary(userDoc),
         ai: {
           modelUsed: aiResult.modelId,
+          dtype: aiResult.dtype,
+          hardwareBackend: aiResult.hardwareBackend,
           processingMs: aiResult.processingMs,
+          foregroundRatio: aiResult.foregroundRatio,
           transparentRatio: aiResult.transparentRatio,
+          edgeSoftRatio: aiResult.edgeSoftRatio,
+          lowConfidence: Boolean(aiResult.lowConfidence),
+          warning: aiResult.warning || '',
+          usedContrastFusion: Boolean(aiResult.usedContrastFusion),
+          usedHighResRefine: Boolean(aiResult.usedHighResRefine),
           width: aiResult.width,
           height: aiResult.height,
         },
@@ -225,9 +233,17 @@ export async function POST(request) {
     );
   } catch (err) {
     console.error('Local AI remove-bg error:', err);
+    const msg = err?.message || '';
+    const status = msg.includes('timed out')
+      ? 504
+      : msg.includes('queue is currently full')
+        ? 503
+        : msg.includes('signature') || msg.includes('corrupted') || msg.includes('dimensions')
+          ? 400
+          : 500;
     return NextResponse.json(
       { error: safeErrorMessage(err, 'Background removal failed. Please try another image.') },
-      { status: err.message?.includes('signature') ? 400 : 500 }
+      { status }
     );
   }
 }

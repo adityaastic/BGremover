@@ -83,13 +83,32 @@ export async function compositeVehicleImage({
 
   if (bgBuf) {
     const bgMeta = await sharp(bgBuf).metadata();
-    canvasW = Math.min(1920, Math.max(1000, bgMeta.width || 1600));
-    canvasH = Math.min(1440, Math.max(600, bgMeta.height || 900));
+    const maxW = quality === 'hd' ? 3840 : 1920;
+    const maxH = quality === 'hd' ? 2400 : 1440;
+    canvasW = Math.min(maxW, Math.max(1200, bgMeta.width || 1600, quality === 'hd' ? Math.min(srcW, maxW) : 0));
+    canvasH = Math.min(maxH, Math.max(720, Math.round((canvasW * (bgMeta.height || 900)) / (bgMeta.width || 1600))));
   }
 
   const scale = Math.max(0.25, Math.min(1.6, Number(transform?.scale ?? 0.85)));
   const offsetX = Math.max(-0.5, Math.min(0.5, Number(transform?.x ?? 0)));
   const offsetY = Math.max(-0.5, Math.min(0.5, Number(transform?.y ?? 0)));
+
+  // Fast path: untouched transparent HD export preserves 100% exact original full-resolution cutout pixels
+  if (
+    backgroundType === 'transparent' &&
+    quality === 'hd' &&
+    Math.abs(offsetX) < 0.001 &&
+    Math.abs(offsetY) < 0.001 &&
+    Math.abs(scale - 0.85) < 0.01
+  ) {
+    return {
+      buffer: cutoutBuf,
+      mimeType: 'image/png',
+      ext: 'png',
+      width: srcW,
+      height: srcH,
+    };
+  }
 
   // Preserve vehicle aspect ratio strictly (fit inside scaled bounding box)
   const fitRatio = Math.min(canvasW / srcW, canvasH / srcH) * scale;

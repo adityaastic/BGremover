@@ -3,6 +3,8 @@ node_modules/
 out/
 /uploads/
 .models-cache/
+benchmarks/dataset/
+benchmarks/results/pipeline_samples/
 playwright-report/
 test-results/
 .env.local
