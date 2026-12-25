@@ -3,15 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --bg: #090B10;
-  --bg-card: #10131B;
-  --bg-surface: #161B26;
-  --accent: #1EA7FF;
-  --accent-dim: #0284C7;
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
-  --border: rgba(255, 255, 255, 0.08);
+  --bg: #FFFFFF;
+  --bg-subtle: #F7F8FA;
+  --bg-card: #FFFFFF;
+  --bg-surface: #F2F4F7;
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --text-primary: #0B0D12;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+  --border: #E5E7EB;
 }
 
 html {
@@ -31,33 +32,58 @@ body {
 
 h1, h2, h3, h4, .font-display {
   font-family: var(--font-instrument-sans), 'Instrument Sans', sans-serif;
+  letter-spacing: -0.02em;
 }
 
 .font-mono {
   font-family: var(--font-jetbrains-mono), 'JetBrains Mono', monospace;
 }
 
-/* Clean minimal TSW Auto AI buttons */
+/* Primary & Secondary CTA Buttons — Clean, Restraint-First Automotive SaaS */
 .btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background: var(--accent);
-  color: #050912;
+  background: #0B0D12;
+  color: #FFFFFF;
   font-family: var(--font-instrument-sans), sans-serif;
   font-weight: 600;
   border-radius: 10px;
-  padding: 0.7rem 1.35rem;
+  padding: 0.72rem 1.4rem;
+  font-size: 0.875rem;
+  transition: background-color 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #0284C7;
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-accent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-family: var(--font-instrument-sans), sans-serif;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 0.72rem 1.4rem;
   font-size: 0.875rem;
   transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
-.btn-primary:hover:not(:disabled) {
-  background: #47B8FF;
+.btn-accent:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
-.btn-primary:disabled {
+.btn-accent:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -67,20 +93,20 @@ h1, h2, h3, h4, .font-display {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  background: transparent;
-  color: var(--text-primary);
+  background: #FFFFFF;
+  color: #0B0D12;
   font-family: var(--font-instrument-sans), sans-serif;
   font-weight: 500;
   border-radius: 10px;
-  padding: 0.7rem 1.35rem;
+  padding: 0.72rem 1.4rem;
   font-size: 0.875rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid #D1D5DB;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-outline:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.04);
+  border-color: #0B0D12;
+  background: #F9FAFB;
 }
 
 .btn-outline:disabled {
@@ -90,42 +116,43 @@ h1, h2, h3, h4, .font-display {
 
 .studio-panel,
 .digi-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
   border-radius: 14px;
 }
 
 .studio-input,
 .digi-input {
   width: 100%;
-  background: var(--bg-surface);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
   border-radius: 10px;
   padding: 0.65rem 0.9rem;
-  color: var(--text-primary);
+  color: #0B0D12;
   font-size: 0.875rem;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .studio-input::placeholder,
 .digi-input::placeholder {
-  color: var(--text-muted);
+  color: #9CA3AF;
 }
 
 .studio-input:focus,
 .digi-input:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
 }
 
-/* Transparent checkerboard pattern for cutout preview */
+/* Crisp studio transparency checkerboard */
 .checkerboard {
-  background-color: #161A23;
+  background-color: #F3F4F6;
   background-image:
-    linear-gradient(45deg, #212734 25%, transparent 25%),
-    linear-gradient(-45deg, #212734 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #212734 75%),
-    linear-gradient(-45deg, transparent 75%, #212734 75%);
+    linear-gradient(45deg, #E2E5EB 25%, transparent 25%),
+    linear-gradient(-45deg, #E2E5EB 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #E2E5EB 75%),
+    linear-gradient(-45deg, transparent 75%, #E2E5EB 75%);
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
@@ -136,5 +163,5 @@ h1, h2, h3, h4, .font-display {
   text-transform: uppercase;
   letter-spacing: 0.12em;
   color: var(--accent);
-  font-weight: 500;
+  font-weight: 600;
 }

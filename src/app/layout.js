@@ -42,7 +42,14 @@ export const metadata = {
     title: 'TSW Auto AI — Remove. Replace. Transform.',
     description:
       'Remove backgrounds and place cars and motorcycles into studio showrooms in seconds.',
-    images: [{ url: '/images/autocut/car-after.jpg', width: 1200, height: 750, alt: 'TSW Auto AI' }],
+    images: [
+      {
+        url: '/images/showcase/hero-porsche-after.webp',
+        width: 1280,
+        height: 800,
+        alt: 'TSW Auto AI — Automotive Background Studio',
+      },
+    ],
   },
 };
 

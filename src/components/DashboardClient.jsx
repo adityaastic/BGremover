@@ -26,6 +26,7 @@ export default function DashboardClient({ initialUser, initialProjects }) {
   const [projects] = useState(initialProjects || []);
   const [selectedVehicle, setSelectedVehicle] = useState('car');
   const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [showcaseType, setShowcaseType] = useState('car');
 
   const workingProjects = projects.filter((p) => p.status === 'working');
@@ -33,21 +34,14 @@ export default function DashboardClient({ initialUser, initialProjects }) {
   const recentWithImages = projects.filter((p) => p.cutoutUrl || p.finalUrl).slice(0, 6);
   const usage = user.usage;
 
-  const triggerUpload = (vehicleType) => {
-    setSelectedVehicle(vehicleType);
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  const processFile = async (file, vehicleOverride) => {
     if (!file) return;
-
+    const vType = vehicleOverride || selectedVehicle;
     setUploading(true);
     try {
       const fd = new FormData();
       fd.append('image', file);
-      fd.append('vehicleType', selectedVehicle);
+      fd.append('vehicleType', vType);
 
       const res = await fetch('/api/remove-bg', { method: 'POST', body: fd });
       const data = await res.json();
@@ -69,304 +63,345 @@ export default function DashboardClient({ initialUser, initialProjects }) {
     }
   };
 
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) processFile(file, selectedVehicle);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (uploading) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) processFile(file, selectedVehicle);
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={handleFileChange}
-        className="hidden"
-        data-testid="dashboard-file-input"
-      />
+    <div className="bg-bg-subtle min-h-[calc(100vh-4rem)]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleFileChange}
+          className="hidden"
+          data-testid="dashboard-file-input"
+        />
 
-      {/* Top Row: Greeting + Primary Upload + Quota */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-1">
-          <p className="section-label">Dashboard</p>
-          <h1 className="font-display font-bold text-3xl text-white">
-            Welcome, {user.name.split(' ')[0]}
-          </h1>
-          <p className="text-sm text-text-secondary">
-            Select Car or Bike and upload an image to remove its background automatically.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => triggerUpload(selectedVehicle)}
-            className="btn-primary"
-            data-testid="dashboard-upload-btn"
-          >
-            {uploading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Upload className="w-4 h-4" />
-            )}
-            {uploading ? 'Removing Background...' : 'Upload Image'}
-          </button>
-          <Link href="/profile" className="btn-outline">
-            <User className="w-4 h-4" />
-            Profile
-          </Link>
-        </div>
-      </div>
-
-      {/* Category Picker + Usage Meter */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 studio-panel p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display font-semibold text-base text-white">
-              Start with Vehicle Category
-            </h2>
-            <span className="text-xs font-mono text-text-muted">JPG · PNG · WEBP</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => triggerUpload('car')}
-              data-testid="category-car-btn"
-              className={`group text-left p-5 rounded-xl border transition-colors ${
-                selectedVehicle === 'car'
-                  ? 'border-accent/50 bg-accent/[0.06]'
-                  : 'border-white/[0.08] bg-bg-surface hover:border-white/20'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="w-10 h-10 rounded-lg bg-white/[0.06] flex items-center justify-center text-accent">
-                  <Car className="w-5 h-5" />
-                </span>
-                <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-white transition-colors" />
-              </div>
-              <p className="font-display font-semibold text-white">Car</p>
-              <p className="text-xs text-text-secondary mt-1">
-                Coupes, sedans, SUVs, dealership inventory
-              </p>
-            </button>
-
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => triggerUpload('bike')}
-              data-testid="category-bike-btn"
-              className={`group text-left p-5 rounded-xl border transition-colors ${
-                selectedVehicle === 'bike'
-                  ? 'border-accent/50 bg-accent/[0.06]'
-                  : 'border-white/[0.08] bg-bg-surface hover:border-white/20'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className="w-10 h-10 rounded-lg bg-white/[0.06] flex items-center justify-center text-accent">
-                  <Bike className="w-5 h-5" />
-                </span>
-                <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-white transition-colors" />
-              </div>
-              <p className="font-display font-semibold text-white">Bike / Motorcycle</p>
-              <p className="text-xs text-text-secondary mt-1">
-                Superbikes, cruisers, scooters, custom builds
-              </p>
-            </button>
-          </div>
-        </div>
-
-        {/* Free Trial & $0.29 Usage Tracker */}
-        <div className="lg:col-span-5 studio-panel p-6 flex flex-col justify-between space-y-4">
+        {/* Top Header Row */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-text-muted">
-              Usage & Entitlement
+            <p className="section-label">Workspace</p>
+            <h1 className="font-display font-bold text-3xl text-text-primary">
+              Welcome back, {user.name.split(' ')[0]}
+            </h1>
+            <p className="text-sm text-text-secondary">
+              Choose Car or Bike and drop any photo to generate a studio-ready cutout.
             </p>
-            <div className="flex items-baseline justify-between">
-              <p className="font-display font-bold text-2xl text-white" data-testid="free-remaining">
-                {usage.isUnlimited
-                  ? 'Unlimited Free'
-                  : `${usage.remainingFreeImages} / ${usage.freeLimit} Free Left`}
-              </p>
-              <span className="text-xs font-mono text-accent">
-                {usage.isUnlimited ? 'Full HD Unlocked' : '$0.29 / img after'}
-              </span>
-            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/[0.07]">
-            <div>
-              <p className="text-[11px] text-text-muted">Processed</p>
-              <p className="font-mono text-base font-semibold text-white" data-testid="usage-total">
-                {usage.totalImagesProcessed}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-text-muted">Billable</p>
-              <p className="font-mono text-base font-semibold text-white" data-testid="usage-billable-count">
-                {usage.billableImagesCount}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-text-muted">Tracked ($)</p>
-              <p className="font-mono text-base font-semibold text-accent" data-testid="usage-billable-usd">
-                ${usage.billableAmountUsd}
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-primary"
+              data-testid="dashboard-upload-btn"
+            >
+              {uploading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Upload className="w-4 h-4" />
+              )}
+              {uploading ? 'Removing Background...' : 'Upload Image'}
+            </button>
+            <Link href="/profile" className="btn-outline">
+              <User className="w-4 h-4" />
+              Profile
+            </Link>
           </div>
-
-          <p className="text-xs text-text-muted leading-relaxed">
-            {usage.isUnlimited
-              ? 'Your account has unlimited free AI background removals and Full HD exports enabled.'
-              : 'First 2 images are free (up to 500 KB download). After 2 images, usage is tracked at $0.29/image with HD export unlocked (payment bypassed during preview).'}
-          </p>
         </div>
-      </div>
 
-      {/* Project Folders Summary: ONLY Working Projects & Completed Projects */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Link
-          href="/projects?folder=working"
-          className="studio-panel p-5 flex items-center justify-between hover:border-white/20 transition-colors"
-        >
-          <div className="flex items-center gap-4">
-            <span className="w-10 h-10 rounded-lg bg-white/[0.05] flex items-center justify-center text-accent">
-              <FolderOpen className="w-5 h-5" />
-            </span>
-            <div>
-              <p className="font-display font-semibold text-white">Working Projects</p>
-              <p className="text-xs text-text-secondary">
-                {workingProjects.length} active {workingProjects.length === 1 ? 'project' : 'projects'}
+        {/* Upload Dropzone + Usage Panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 studio-panel p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100 border border-gray-200">
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setSelectedVehicle('car')}
+                  data-testid="category-car-btn"
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    selectedVehicle === 'car'
+                      ? 'bg-[#0B0D12] text-white'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <Car className="w-4 h-4" />
+                  Car
+                </button>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setSelectedVehicle('bike')}
+                  data-testid="category-bike-btn"
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    selectedVehicle === 'bike'
+                      ? 'bg-[#0B0D12] text-white'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <Bike className="w-4 h-4" />
+                  Bike / Motorcycle
+                </button>
+              </div>
+              <span className="text-xs font-mono text-text-muted">JPG · PNG · WEBP up to 15 MB</span>
+            </div>
+
+            {/* Clean Drag & Drop Upload Zone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+              onClick={() => !uploading && fileInputRef.current?.click()}
+              className={`rounded-xl border-2 border-dashed p-10 text-center cursor-pointer transition-colors ${
+                dragActive
+                  ? 'border-accent bg-accent-soft'
+                  : 'border-gray-300 bg-bg-subtle hover:border-gray-400'
+              }`}
+            >
+              <div className="w-12 h-12 mx-auto rounded-xl bg-white border border-gray-200 flex items-center justify-center text-accent mb-3">
+                {uploading ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Upload className="w-5 h-5" />
+                )}
+              </div>
+              <p className="font-display font-semibold text-base text-text-primary">
+                {uploading
+                  ? 'Processing vehicle with local AI...'
+                  : `Drop a ${selectedVehicle === 'bike' ? 'motorcycle' : 'car'} photo here, or click to browse`}
+              </p>
+              <p className="text-xs text-text-secondary mt-1">
+                {uploading
+                  ? 'Isolating vehicle edges into a transparent PNG and opening the Studio Editor.'
+                  : 'Background is removed automatically — then replace with any studio or custom backdrop.'}
               </p>
             </div>
           </div>
-          <ArrowRight className="w-4 h-4 text-text-muted" />
-        </Link>
 
-        <Link
-          href="/projects?folder=completed"
-          className="studio-panel p-5 flex items-center justify-between hover:border-white/20 transition-colors"
-        >
-          <div className="flex items-center gap-4">
-            <span className="w-10 h-10 rounded-lg bg-white/[0.05] flex items-center justify-center text-accent">
-              <CheckCircle2 className="w-5 h-5" />
-            </span>
-            <div>
-              <p className="font-display font-semibold text-white">Completed Projects</p>
-              <p className="text-xs text-text-secondary">
-                {completedProjects.length} finished {completedProjects.length === 1 ? 'project' : 'projects'}
+          {/* Usage & Entitlement Panel */}
+          <div className="lg:col-span-4 studio-panel p-6 flex flex-col justify-between space-y-5">
+            <div className="space-y-1.5">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-text-muted">
+                Usage &amp; Entitlement
               </p>
+              <div className="flex items-baseline justify-between gap-2">
+                <p
+                  className="font-display font-bold text-2xl text-text-primary"
+                  data-testid="free-remaining"
+                >
+                  {usage.isUnlimited
+                    ? 'Unlimited Free'
+                    : `${usage.remainingFreeImages} / ${usage.freeLimit} Free Left`}
+                </p>
+                <span className="text-xs font-mono text-accent">
+                  {usage.isUnlimited ? 'Full HD' : '$0.29 / img'}
+                </span>
+              </div>
             </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-text-muted" />
-        </Link>
-      </div>
 
-      {/* Recent Images */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display font-semibold text-lg text-white">Recent Images</h2>
-          <Link href="/projects" className="text-xs text-accent hover:underline">
-            View all projects
+            <div className="grid grid-cols-3 gap-3 py-4 border-y border-gray-200">
+              <div>
+                <p className="text-[11px] text-text-muted">Processed</p>
+                <p className="font-mono text-lg font-semibold text-text-primary" data-testid="usage-total">
+                  {usage.totalImagesProcessed}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-muted">Billable</p>
+                <p
+                  className="font-mono text-lg font-semibold text-text-primary"
+                  data-testid="usage-billable-count"
+                >
+                  {usage.billableImagesCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-muted">Tracked ($)</p>
+                <p
+                  className="font-mono text-lg font-semibold text-accent"
+                  data-testid="usage-billable-usd"
+                >
+                  ${usage.billableAmountUsd}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-text-secondary leading-relaxed">
+              {usage.isUnlimited
+                ? 'Your account has unlimited free AI background removals and Full HD exports enabled.'
+                : 'First 2 images are free (up to 500 KB download). After 2 images, usage is tracked at $0.29/image with Full HD unlocked.'}
+            </p>
+          </div>
+        </div>
+
+        {/* Two Project Folders */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Link
+            href="/projects?folder=working"
+            className="studio-panel p-5 flex items-center justify-between hover:border-gray-400 transition-colors"
+          >
+            <div className="flex items-center gap-4">
+              <span className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-accent">
+                <FolderOpen className="w-5 h-5" />
+              </span>
+              <div>
+                <p className="font-display font-semibold text-text-primary">Working Projects</p>
+                <p className="text-xs text-text-secondary">
+                  {workingProjects.length} active {workingProjects.length === 1 ? 'project' : 'projects'}
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-text-muted" />
+          </Link>
+
+          <Link
+            href="/projects?folder=completed"
+            className="studio-panel p-5 flex items-center justify-between hover:border-gray-400 transition-colors"
+          >
+            <div className="flex items-center gap-4">
+              <span className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-accent">
+                <CheckCircle2 className="w-5 h-5" />
+              </span>
+              <div>
+                <p className="font-display font-semibold text-text-primary">Completed Projects</p>
+                <p className="text-xs text-text-secondary">
+                  {completedProjects.length} finished {completedProjects.length === 1 ? 'project' : 'projects'}
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-text-muted" />
           </Link>
         </div>
 
-        {recentWithImages.length === 0 ? (
-          <div className="studio-panel p-10 text-center space-y-3">
-            <Scissors className="w-7 h-7 text-text-muted mx-auto" />
-            <p className="text-sm text-text-secondary">
-              No vehicles processed yet. Upload your first car or bike photo above.
-            </p>
+        {/* Recent Images */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-semibold text-lg text-text-primary">Recent Images</h2>
+            <Link href="/projects" className="text-xs font-medium text-accent hover:underline">
+              View all projects
+            </Link>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {recentWithImages.map((project) => (
-              <Link
-                key={project.id}
-                href={`/editor/${project.id}`}
-                className="studio-panel overflow-hidden hover:border-white/20 transition-colors group"
+
+          {recentWithImages.length === 0 ? (
+            <div className="studio-panel p-10 text-center space-y-2.5">
+              <Scissors className="w-6 h-6 text-text-muted mx-auto" />
+              <p className="text-sm text-text-secondary">
+                No vehicles processed yet. Upload your first car or bike above.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {recentWithImages.map((project) => (
+                <Link
+                  key={project.id}
+                  href={`/editor/${project.id}`}
+                  className="studio-panel overflow-hidden hover:border-gray-400 transition-colors group"
+                >
+                  <div className="aspect-[16/10] checkerboard relative overflow-hidden">
+                    <img
+                      src={project.finalUrl || project.cutoutUrl}
+                      alt={project.name}
+                      loading="lazy"
+                      className="w-full h-full object-contain p-2"
+                    />
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-white/90 text-text-primary border border-gray-200">
+                      {project.vehicleType}
+                    </span>
+                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-[#0B0D12] text-white">
+                      {project.status}
+                    </span>
+                  </div>
+                  <div className="p-3.5 flex items-center justify-between gap-2 bg-white">
+                    <p className="text-sm font-medium text-text-primary truncate">{project.name}</p>
+                    <span className="text-xs font-medium text-accent shrink-0 group-hover:underline">
+                      Open
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Before / After Automotive Showcase */}
+        <section className="space-y-4 pt-6 border-t border-gray-200">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display font-semibold text-lg text-text-primary">
+                Before / After Showcase
+              </h2>
+              <p className="text-xs text-text-secondary">
+                Real local AI cutouts composited onto TSW Auto AI studio backdrops.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white border border-gray-200">
+              <button
+                type="button"
+                onClick={() => setShowcaseType('car')}
+                className={`px-3 py-1 rounded-md text-xs font-medium ${
+                  showcaseType === 'car'
+                    ? 'bg-[#0B0D12] text-white'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
               >
-                <div className="aspect-[16/10] checkerboard relative overflow-hidden">
-                  <img
-                    src={project.finalUrl || project.cutoutUrl}
-                    alt={project.name}
-                    className="w-full h-full object-contain p-2"
-                  />
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-bg/85 text-text-secondary border border-white/10">
-                    {project.vehicleType}
-                  </span>
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-bg/85 text-accent border border-white/10">
-                    {project.status}
-                  </span>
-                </div>
-                <div className="p-3.5 flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-white truncate">{project.name}</p>
-                  <span className="text-xs text-accent shrink-0 group-hover:underline">Open</span>
-                </div>
-              </Link>
-            ))}
+                Car Example
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowcaseType('bike')}
+                className={`px-3 py-1 rounded-md text-xs font-medium ${
+                  showcaseType === 'bike'
+                    ? 'bg-[#0B0D12] text-white'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Bike Example
+              </button>
+            </div>
           </div>
-        )}
-      </section>
 
-      {/* Before / After Automotive Showcase (Cars & Bikes Only) */}
-      <section className="space-y-4 pt-2 border-t border-white/[0.07]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display font-semibold text-lg text-white">
-              Before / After Showcase
-            </h2>
-            <p className="text-xs text-text-secondary">
-              Real local AI cutouts placed onto TSW Auto AI studio backdrops.
-            </p>
-          </div>
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-bg-card border border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() => setShowcaseType('car')}
-              className={`px-3 py-1 rounded-md text-xs font-medium ${
+          <div className="max-w-3xl">
+            <BeforeAfterSlider
+              key={showcaseType}
+              beforeImage={
                 showcaseType === 'car'
-                  ? 'bg-accent text-[#06090F] font-semibold'
-                  : 'text-text-secondary hover:text-white'
-              }`}
-            >
-              Car Example
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowcaseType('bike')}
-              className={`px-3 py-1 rounded-md text-xs font-medium ${
-                showcaseType === 'bike'
-                  ? 'bg-accent text-[#06090F] font-semibold'
-                  : 'text-text-secondary hover:text-white'
-              }`}
-            >
-              Bike Example
-            </button>
+                  ? '/images/showcase/hero-porsche-before.webp'
+                  : '/images/showcase/bike-livewire-before.webp'
+              }
+              afterImage={
+                showcaseType === 'car'
+                  ? '/images/showcase/hero-porsche-after.webp'
+                  : '/images/showcase/bike-livewire-after.webp'
+              }
+              beforeLabel="ORIGINAL"
+              afterLabel="TSW AUTO AI"
+              caption={
+                showcaseType === 'car'
+                  ? 'Porsche 911 GT3 — Alpine Snow to Obsidian Showroom'
+                  : 'Harley-Davidson LiveWire — Canyon Sunset Highway'
+              }
+              aspectClass="aspect-[16/10]"
+            />
           </div>
-        </div>
-
-        <div className="max-w-3xl">
-          <BeforeAfterSlider
-            key={showcaseType}
-            beforeImage={
-              showcaseType === 'car'
-                ? '/images/autocut/car-before.jpg'
-                : '/images/autocut/bike-before.jpg'
-            }
-            afterImage={
-              showcaseType === 'car'
-                ? '/images/autocut/car-after.jpg'
-                : '/images/autocut/bike-after.jpg'
-            }
-            beforeLabel="ORIGINAL"
-            afterLabel="TSW AUTO AI"
-            caption={
-              showcaseType === 'car'
-                ? 'Car Cutout + Obsidian Showroom'
-                : 'Motorcycle Cutout + Pure White Studio'
-            }
-            aspectClass="aspect-[16/10]"
-          />
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

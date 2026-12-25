@@ -41,7 +41,7 @@ function ResetPasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="studio-panel p-6 sm:p-7 space-y-4">
       {error ? (
-        <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           {error}
         </div>
@@ -49,7 +49,7 @@ function ResetPasswordForm() {
 
       {done ? (
         <div className="space-y-4">
-          <div className="p-3.5 rounded-lg bg-accent/10 border border-accent/30 text-accent text-xs flex items-center gap-2">
+          <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             Password updated successfully.
           </div>
@@ -94,7 +94,9 @@ function ResetPasswordForm() {
             {loading ? 'Updating...' : 'Update Password'}
           </button>
           {!token ? (
-            <p className="text-xs text-red-300">Missing reset token. Please request a new reset link.</p>
+            <p className="text-xs text-red-600">
+              Missing reset token. Please request a new reset link.
+            </p>
           ) : null}
         </>
       )}
@@ -104,10 +106,10 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+    <div className="min-h-[calc(100vh-4rem)] bg-bg-subtle flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="space-y-1.5">
-          <h1 className="font-display font-bold text-3xl text-white">Choose a new password</h1>
+          <h1 className="font-display font-bold text-3xl text-text-primary">Choose a new password</h1>
           <p className="text-sm text-text-secondary">Enter your new password below.</p>
         </div>
         <Suspense fallback={<div className="studio-panel p-6 text-sm text-text-muted">Loading...</div>}>

@@ -29,25 +29,25 @@ export function ToastProvider({ children }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-20 right-5 z-[200] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
+        className="fixed bottom-6 right-5 z-[200] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border shadow-2xl backdrop-blur-md transition-all ${
+            className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border bg-white shadow-lg transition-all ${
               t.type === 'error'
-                ? 'bg-[#1a0e12]/95 border-coral/40 text-text-primary'
+                ? 'border-red-200'
                 : t.type === 'info'
-                ? 'bg-[#0C1220]/95 border-blue/40 text-text-primary'
-                : 'bg-[#0C1220]/95 border-accent/40 text-text-primary'
+                  ? 'border-sky-200'
+                  : 'border-gray-200'
             }`}
           >
             {t.type === 'error' ? (
-              <AlertCircle className="w-5 h-5 text-coral shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             ) : t.type === 'info' ? (
-              <Info className="w-5 h-5 text-blue shrink-0 mt-0.5" />
+              <Info className="w-5 h-5 text-accent shrink-0 mt-0.5" />
             ) : (
-              <CheckCircle2 className="w-5 h-5 text-accent shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
               <p className="font-display font-semibold text-sm text-text-primary">{t.title}</p>
@@ -59,7 +59,7 @@ export function ToastProvider({ children }) {
               type="button"
               onClick={() => dismiss(t.id)}
               aria-label="Close notification"
-              className="text-text-muted hover:text-text-primary transition-colors"
+              className="text-text-muted hover:text-text-primary"
             >
               <X className="w-4 h-4" />
             </button>

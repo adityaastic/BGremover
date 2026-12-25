@@ -39,12 +39,14 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+    <div className="min-h-[calc(100vh-4rem)] bg-bg-subtle flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="space-y-3">
-          <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-12 w-auto object-contain" />
+          <span className="inline-flex items-center bg-[#070B14] px-3 py-1.5 rounded-xl">
+            <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-9 w-auto object-contain" />
+          </span>
           <div className="space-y-1">
-            <h1 className="font-display font-bold text-3xl text-white">Create account</h1>
+            <h1 className="font-display font-bold text-3xl text-text-primary">Create account</h1>
             <p className="text-sm text-text-secondary">
               Includes 2 free car or motorcycle background removals on TSW Auto AI.
             </p>
@@ -55,7 +57,7 @@ export default function SignupPage() {
           {error ? (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2"
+              className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               {error}

@@ -6,13 +6,15 @@ import { MoveHorizontal } from 'lucide-react';
 export default function BeforeAfterSlider({
   beforeImage,
   afterImage,
-  beforeLabel = 'BEFORE',
-  afterLabel = 'AFTER',
-  caption = 'Retouched — clean, vibrant, ready to sell',
-  alt = 'Photo editing before and after comparison',
-  aspectClass = 'aspect-[4/3]',
-  initialPosition = 46,
+  beforeLabel = 'ORIGINAL',
+  afterLabel = 'TSW AUTO AI',
+  caption = '',
+  alt = 'Vehicle background removal before and after comparison',
+  aspectClass = 'aspect-[16/10]',
+  initialPosition = 48,
   priority = false,
+  beforeCheckerboard = false,
+  afterCheckerboard = false,
 }) {
   const containerRef = useRef(null);
   const [percent, setPercent] = useState(initialPosition);
@@ -65,26 +67,17 @@ export default function BeforeAfterSlider({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onKeyDown={handleKeyDown}
-      className={`relative w-full ${aspectClass} overflow-hidden rounded-2xl border border-slate-400/15 bg-bg-card select-none cursor-ew-resize touch-none group shadow-2xl`}
+      className={`relative w-full ${aspectClass} overflow-hidden rounded-2xl border border-gray-200 bg-gray-100 select-none cursor-ew-resize touch-none group`}
     >
-      {/* After Image (Base layer) */}
-      <img
-        src={afterImage}
-        alt={`${alt} - After retouching`}
-        draggable={false}
-        loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
-        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-      />
-
-      {/* Before Image (Clipped overlay) */}
+      {/* After Layer (Right / Base) */}
       <div
-        className="absolute inset-0 pointer-events-none"
-        style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
+        className={`absolute inset-0 pointer-events-none ${
+          afterCheckerboard ? 'checkerboard' : 'bg-gray-100'
+        }`}
       >
         <img
-          src={beforeImage}
-          alt={`${alt} - Before retouching`}
+          src={afterImage}
+          alt={`${alt} — After`}
           draggable={false}
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
@@ -92,27 +85,44 @@ export default function BeforeAfterSlider({
         />
       </div>
 
-      {/* Top Labels */}
-      <span className="absolute top-3.5 left-3.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold tracking-wider uppercase bg-coral/90 text-white shadow">
+      {/* Before Layer (Left / Clipped) */}
+      <div
+        className={`absolute inset-0 pointer-events-none ${
+          beforeCheckerboard ? 'checkerboard' : 'bg-gray-100'
+        }`}
+        style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
+      >
+        <img
+          src={beforeImage}
+          alt={`${alt} — Before`}
+          draggable={false}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          className="w-full h-full object-cover"
+        />
+      </div>
+
+      {/* Labels */}
+      <span className="absolute top-3.5 left-3.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold tracking-wider uppercase bg-gray-950/80 text-white backdrop-blur-sm">
         {beforeLabel}
       </span>
-      <span className="absolute top-3.5 right-3.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold tracking-wider uppercase bg-accent text-[#06090F] shadow">
+      <span className="absolute top-3.5 right-3.5 z-10 px-2.5 py-1 rounded-md text-[10px] font-mono font-semibold tracking-wider uppercase bg-accent text-white">
         {afterLabel}
       </span>
 
-      {/* Divider Line & Circular Handle */}
+      {/* Divider Line & Handle */}
       <div
-        className="absolute top-0 bottom-0 z-20 w-[2px] bg-white/95 shadow-[0_0_12px_rgba(0,0,0,0.65)] pointer-events-none"
+        className="absolute top-0 bottom-0 z-20 w-[2px] bg-white shadow-[0_0_8px_rgba(0,0,0,0.35)] pointer-events-none"
         style={{ left: `${percent}%` }}
       >
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white border-2 border-accent text-[#06090F] flex items-center justify-center shadow-[0_0_24px_rgba(0,212,170,0.5)] group-hover:scale-105 transition-transform">
-          <MoveHorizontal className="w-5 h-5 text-accent-dim" strokeWidth={2.5} />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white border border-gray-200 text-gray-900 flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+          <MoveHorizontal className="w-4 h-4 text-gray-900" strokeWidth={2.25} />
         </div>
       </div>
 
-      {/* Caption pill (z-30 sits cleanly above divider line) */}
+      {/* Optional Caption */}
       {caption ? (
-        <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[90%] px-4 py-1.5 rounded-full bg-[#06090F]/88 backdrop-blur-md border border-slate-400/20 text-xs text-accent font-medium truncate pointer-events-none shadow-lg">
+        <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[90%] px-3.5 py-1 rounded-full bg-gray-950/80 backdrop-blur-sm text-[11px] text-white font-medium truncate pointer-events-none">
           {caption}
         </div>
       ) : null}

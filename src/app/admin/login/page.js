@@ -37,14 +37,18 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-bg hero-ambient flex flex-col items-center justify-center p-6">
-      <div className="w-full max-w-md space-y-6">
-        <div className="text-center">
-          <Link href="/" className="inline-flex items-center gap-2 text-xs font-mono text-text-muted hover:text-accent mb-6">
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to website
-          </Link>
-          <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-14 w-auto mx-auto object-contain mb-4" />
-          <h1 className="font-display font-bold text-3xl text-text-primary">TSW Auto AI Admin</h1>
+      <div className="min-h-screen bg-bg-subtle flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-md space-y-6">
+          <div className="text-center">
+            <Link href="/" className="inline-flex items-center gap-2 text-xs font-mono text-text-muted hover:text-accent mb-6">
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to website
+            </Link>
+            <div className="mb-4">
+              <span className="inline-flex items-center bg-[#070B14] px-3 py-1.5 rounded-xl">
+                <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-10 w-auto object-contain" />
+              </span>
+            </div>
+            <h1 className="font-display font-bold text-3xl text-text-primary">TSW Auto AI Admin</h1>
           <p className="text-sm text-text-secondary mt-1.5">
             Authorized personnel only. Sign in with your provisioned admin account.
           </p>

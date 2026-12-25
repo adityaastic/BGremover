@@ -24,7 +24,11 @@ import {
 import { BUILTIN_BACKGROUNDS, getBuiltinBackgroundById } from '@/lib/backgrounds';
 import { useToast } from './ToastProvider';
 
-export default function ImageEditorClient({ initialUser, initialProject = null, defaultVehicle = 'car' }) {
+export default function ImageEditorClient({
+  initialUser,
+  initialProject = null,
+  defaultVehicle = 'car',
+}) {
   const router = useRouter();
   const { toast } = useToast();
 
@@ -48,6 +52,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
   const [compareMode, setCompareMode] = useState(false);
   const [comparePercent, setComparePercent] = useState(50);
   const [format, setFormat] = useState('jpeg');
+  const [dragActive, setDragActive] = useState(false);
 
   const [processing, setProcessing] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
@@ -66,11 +71,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
     !isUnlimited && (project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0);
 
   // 1. Upload & run real local AI background removal
-  const handleVehicleUpload = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  const processVehicleFile = async (file) => {
     if (!file) return;
-
     setProcessing(true);
     try {
       const fd = new FormData();
@@ -109,6 +111,12 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
     } finally {
       setProcessing(false);
     }
+  };
+
+  const handleVehicleUpload = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) processVehicleFile(file);
   };
 
   // 2. Upload custom background
@@ -164,10 +172,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
       if (!res.ok) throw new Error(data.error || 'Could not save project.');
       setProject(data.project);
       toast({
-        title:
-          nextStatus === 'completed'
-            ? 'Saved to Completed Projects'
-            : 'Project saved',
+        title: nextStatus === 'completed' ? 'Saved to Completed Projects' : 'Project saved',
       });
     } catch (err) {
       toast({ title: 'Save failed', description: err.message, variant: 'error' });
@@ -205,7 +210,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
 
       const blob = await res.blob();
       const kb = Math.round(blob.size / 1024);
-      const ext = bgType === 'transparent' || (quality === 'hd' && format === 'png') ? 'png' : 'jpg';
+      const ext =
+        bgType === 'transparent' || (quality === 'hd' && format === 'png') ? 'png' : 'jpg';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -217,9 +223,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
       a.remove();
       URL.revokeObjectURL(url);
 
-      toast({
-        title: `Downloaded ${quality.toUpperCase()} (${kb} KB)`,
-      });
+      toast({ title: `Downloaded ${quality.toUpperCase()} (${kb} KB)` });
     } catch (err) {
       toast({ title: 'Download restricted', description: err.message, variant: 'error' });
     } finally {
@@ -253,9 +257,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
     }));
   };
 
-  const onVehiclePointerUp = () => {
-    setDraggingVehicle(false);
-  };
+  const onVehiclePointerUp = () => setDraggingVehicle(false);
 
   const handleReset = () => {
     setTransform({ x: 0, y: 0, scale: 0.85 });
@@ -264,7 +266,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex flex-col bg-bg">
+    <div className="min-h-[calc(100vh-4rem)] flex flex-col bg-bg-subtle">
       {/* Hidden file inputs */}
       <input
         ref={vehicleInputRef}
@@ -284,11 +286,11 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
       />
 
       {/* Compact Top Project Bar */}
-      <div className="border-b border-white/[0.07] bg-bg-card/70 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b border-gray-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/projects"
-            className="p-1.5 rounded-lg text-text-secondary hover:text-white hover:bg-white/[0.06]"
+            className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-gray-100"
             title="Back to My Projects"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -298,10 +300,10 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
             aria-label="Project name"
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
-            className="bg-transparent border border-transparent hover:border-white/10 focus:border-accent rounded-md px-2 py-1 text-sm font-display font-semibold text-white outline-none w-48 sm:w-64 truncate"
+            className="bg-transparent border border-transparent hover:border-gray-200 focus:border-accent rounded-md px-2 py-1 text-sm font-display font-semibold text-text-primary outline-none w-48 sm:w-64 truncate"
           />
           {project?.status ? (
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-white/[0.06] text-text-secondary">
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-gray-100 text-text-secondary border border-gray-200">
               {project.status}
             </span>
           ) : null}
@@ -315,7 +317,11 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
             className="btn-outline !py-1.5 !px-3 text-xs"
             data-testid="editor-save-btn"
           >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            {saving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
             Save
           </button>
           <button
@@ -334,7 +340,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
       {/* Main 3-Column Editor Workspace */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12">
         {/* LEFT SIDEBAR: Upload + Background Gallery + Custom BG + Transparent */}
-        <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-bg-card/40 p-4 space-y-5 overflow-y-auto">
+        <aside className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-gray-200 bg-white p-4 space-y-5 overflow-y-auto">
           <div className="space-y-2">
             <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
               Vehicle Image
@@ -351,7 +357,11 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               ) : (
                 <Upload className="w-4 h-4" />
               )}
-              {processing ? 'Processing Local AI...' : hasImage ? 'Upload New Image' : 'Upload Car / Bike'}
+              {processing
+                ? 'Processing Local AI...'
+                : hasImage
+                  ? 'Upload New Image'
+                  : 'Upload Car / Bike'}
             </button>
           </div>
 
@@ -368,11 +378,11 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               data-testid="bg-transparent-btn"
               className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium border transition-colors ${
                 bgType === 'transparent'
-                  ? 'border-accent bg-accent/10 text-white'
-                  : 'border-white/[0.08] bg-bg-surface text-text-secondary hover:text-white'
+                  ? 'border-accent bg-accent-soft text-text-primary font-semibold'
+                  : 'border-gray-200 bg-white text-text-secondary hover:border-gray-400 hover:text-text-primary'
               }`}
             >
-              <span className="w-5 h-5 rounded checkerboard border border-white/15 shrink-0" />
+              <span className="w-5 h-5 rounded checkerboard border border-gray-300 shrink-0" />
               <span>Transparent PNG (No Background)</span>
             </button>
           </div>
@@ -380,7 +390,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                Studio Backgrounds
+                Background Gallery
               </p>
               <Layers className="w-3.5 h-3.5 text-text-muted" />
             </div>
@@ -400,17 +410,18 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                     className={`text-left rounded-lg overflow-hidden border transition-colors ${
                       selected
                         ? 'border-accent ring-1 ring-accent'
-                        : 'border-white/[0.08] hover:border-white/25'
+                        : 'border-gray-200 hover:border-gray-400'
                     }`}
                   >
-                    <div className="aspect-[16/10] bg-bg-surface overflow-hidden">
+                    <div className="aspect-[16/10] bg-gray-100 overflow-hidden">
                       <img
                         src={bg.url}
                         alt={bg.name}
+                        loading="lazy"
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <p className="px-2 py-1.5 text-[11px] text-text-secondary truncate bg-bg-card">
+                    <p className="px-2 py-1.5 text-[11px] font-medium text-text-primary truncate bg-white">
                       {bg.name}
                     </p>
                   </button>
@@ -419,7 +430,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
             </div>
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-white/[0.07]">
+          <div className="space-y-2 pt-3 border-t border-gray-200">
             <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
               Custom Background
             </p>
@@ -445,7 +456,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   setBgId('');
                 }}
                 className={`w-full rounded-lg overflow-hidden border ${
-                  bgType === 'custom' ? 'border-accent' : 'border-white/[0.08]'
+                  bgType === 'custom' ? 'border-accent ring-1 ring-accent' : 'border-gray-200'
                 }`}
               >
                 <img
@@ -459,10 +470,10 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
         </aside>
 
         {/* CENTER: Large Image Preview + Checkerboard + Before/After Slider + Zoom + Reset */}
-        <section className="lg:col-span-6 flex flex-col justify-between p-4 sm:p-6 gap-4 bg-[#07090D]">
+        <section className="lg:col-span-6 flex flex-col justify-between p-4 sm:p-6 gap-4 bg-[#EEF0F4]">
           {/* Preview Controls Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-bg-card border border-white/[0.08]">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white border border-gray-200">
               <button
                 type="button"
                 disabled={!hasImage}
@@ -470,8 +481,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 data-testid="editor-compare-toggle"
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   compareMode
-                    ? 'bg-accent text-[#06090F] font-semibold'
-                    : 'text-text-secondary hover:text-white disabled:opacity-40'
+                    ? 'bg-[#0B0D12] text-white'
+                    : 'text-text-secondary hover:text-text-primary disabled:opacity-40'
                 }`}
               >
                 <SplitSquareHorizontal className="w-3.5 h-3.5" />
@@ -479,32 +490,35 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               </button>
             </div>
 
-            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-bg-card border border-white/[0.08]">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white border border-gray-200">
               <button
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.15) * 100) / 100))}
-                className="p-1.5 rounded text-text-secondary hover:text-white"
+                className="p-1.5 rounded text-text-secondary hover:text-text-primary"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
-              <span className="px-2 text-xs font-mono text-text-secondary" data-testid="editor-zoom-label">
+              <span
+                className="px-2 text-xs font-mono text-text-primary"
+                data-testid="editor-zoom-label"
+              >
                 {Math.round(zoom * 100)}%
               </span>
               <button
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.15) * 100) / 100))}
-                className="p-1.5 rounded text-text-secondary hover:text-white"
+                className="p-1.5 rounded text-text-secondary hover:text-text-primary"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
-              <div className="w-px h-4 bg-white/10 mx-1" />
+              <div className="w-px h-4 bg-gray-200 mx-1" />
               <button
                 type="button"
                 onClick={handleReset}
                 data-testid="editor-reset-btn"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-text-secondary hover:text-white"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-text-secondary hover:text-text-primary"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset
@@ -513,10 +527,27 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
           </div>
 
           {/* Main Canvas Stage */}
-          <div className="flex-1 flex items-center justify-center overflow-hidden min-h-[360px] sm:min-h-[460px]">
+          <div className="flex-1 flex items-center justify-center overflow-hidden min-h-[360px] sm:min-h-[470px]">
             {!hasImage ? (
-              <div className="w-full max-w-lg studio-panel p-10 text-center space-y-4">
-                <div className="w-12 h-12 mx-auto rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-accent">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  if (!processing && e.dataTransfer?.files?.[0]) {
+                    processVehicleFile(e.dataTransfer.files[0]);
+                  }
+                }}
+                onClick={() => !processing && vehicleInputRef.current?.click()}
+                className={`w-full max-w-lg studio-panel p-12 text-center space-y-4 border-2 border-dashed cursor-pointer transition-colors ${
+                  dragActive ? 'border-accent bg-accent-soft' : 'border-gray-300 hover:border-gray-400'
+                }`}
+              >
+                <div className="w-12 h-12 mx-auto rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-accent">
                   {processing ? (
                     <Loader2 className="w-6 h-6 animate-spin" />
                   ) : (
@@ -524,19 +555,22 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   )}
                 </div>
                 <div className="space-y-1">
-                  <h2 className="font-display font-semibold text-lg text-white">
-                    {processing ? 'Removing background locally...' : 'Upload a Car or Bike Photo'}
+                  <h2 className="font-display font-semibold text-lg text-text-primary">
+                    {processing ? 'Removing background locally...' : 'Drop a Car or Bike Photo'}
                   </h2>
                   <p className="text-xs text-text-secondary">
                     {processing
-                      ? 'Running local neural segmentation on server CPU to generate a transparent PNG.'
-                      : 'JPG, PNG, or WEBP up to 15 MB. Background will be removed automatically.'}
+                      ? 'Running local neural segmentation to generate a crisp transparent PNG.'
+                      : 'JPG, PNG, or WEBP up to 15 MB. Click or drag and drop to start.'}
                   </p>
                 </div>
                 {!processing ? (
                   <button
                     type="button"
-                    onClick={() => vehicleInputRef.current?.click()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      vehicleInputRef.current?.click();
+                    }}
                     className="btn-primary"
                   >
                     <Upload className="w-4 h-4" /> Select Vehicle Image
@@ -547,7 +581,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               <div
                 ref={canvasRef}
                 data-testid="editor-canvas"
-                className="relative w-full max-w-4xl aspect-[16/10] rounded-xl overflow-hidden border border-white/[0.1] checkerboard select-none"
+                className="relative w-full max-w-4xl aspect-[16/10] rounded-xl overflow-hidden border border-gray-300 checkerboard select-none shadow-sm"
               >
                 {/* Zoomable Composite Stage */}
                 <div
@@ -565,7 +599,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                     />
                   ) : null}
 
-                  {/* Transparent Vehicle Cutout Layer (aspect ratio strictly preserved, draggable) */}
+                  {/* Transparent Vehicle Cutout Layer */}
                   <div
                     onPointerDown={onVehiclePointerDown}
                     onPointerMove={onVehiclePointerMove}
@@ -598,14 +632,14 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                           src={project.originalUrl}
                           alt="Original vehicle"
                           draggable={false}
-                          className="w-full h-full object-contain bg-[#090B10]"
+                          className="w-full h-full object-contain bg-gray-900"
                         />
                       </div>
                       <div
-                        className="absolute top-0 bottom-0 z-20 w-[2px] bg-white pointer-events-none"
+                        className="absolute top-0 bottom-0 z-20 w-[2px] bg-white pointer-events-none shadow"
                         style={{ left: `${comparePercent}%` }}
                       >
-                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-[#06090F] flex items-center justify-center shadow-lg">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white border border-gray-200 text-gray-900 flex items-center justify-center shadow-md">
                           <MoveHorizontal className="w-4 h-4" />
                         </div>
                       </div>
@@ -625,9 +659,9 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
 
                 {/* Processing overlay */}
                 {processing ? (
-                  <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-2">
+                  <div className="absolute inset-0 bg-white/85 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-2">
                     <Loader2 className="w-7 h-7 text-accent animate-spin" />
-                    <p className="text-xs font-mono text-white">Running Local AI Model...</p>
+                    <p className="text-xs font-mono text-text-primary">Running Local AI Model...</p>
                   </div>
                 ) : null}
               </div>
@@ -636,13 +670,13 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
 
           {hasImage ? (
             <p className="text-center text-[11px] font-mono text-text-muted">
-              Drag vehicle to reposition · {project.width}×{project.height}px · Model: {project.modelUsed || 'Local ONNX'}
+              Drag vehicle to reposition · {project.width}×{project.height}px · Engine: {project.modelUsed || 'Local ONNX'}
             </p>
           ) : null}
         </section>
 
         {/* RIGHT SIDEBAR: Vehicle Type + Background Summary + Position/Scale + Download */}
-        <aside className="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-white/[0.07] bg-bg-card/40 p-4 space-y-5 overflow-y-auto">
+        <aside className="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-gray-200 bg-white p-4 space-y-5 overflow-y-auto">
           {/* Vehicle Type */}
           <div className="space-y-2">
             <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
@@ -655,8 +689,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 data-testid="editor-type-car"
                 className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium border ${
                   vehicleType === 'car'
-                    ? 'border-accent bg-accent/10 text-white'
-                    : 'border-white/[0.08] bg-bg-surface text-text-secondary hover:text-white'
+                    ? 'border-[#0B0D12] bg-[#0B0D12] text-white'
+                    : 'border-gray-200 bg-white text-text-secondary hover:border-gray-400'
                 }`}
               >
                 <Car className="w-3.5 h-3.5" /> Car
@@ -667,8 +701,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 data-testid="editor-type-bike"
                 className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium border ${
                   vehicleType === 'bike'
-                    ? 'border-accent bg-accent/10 text-white'
-                    : 'border-white/[0.08] bg-bg-surface text-text-secondary hover:text-white'
+                    ? 'border-[#0B0D12] bg-[#0B0D12] text-white'
+                    : 'border-gray-200 bg-white text-text-secondary hover:border-gray-400'
                 }`}
               >
                 <Bike className="w-3.5 h-3.5" /> Bike
@@ -677,11 +711,11 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
           </div>
 
           {/* Active Background Summary */}
-          <div className="space-y-1.5 pt-3 border-t border-white/[0.07]">
+          <div className="space-y-1 pt-3 border-t border-gray-200">
             <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-              Active Background
+              Selected Background
             </p>
-            <p className="text-xs text-white font-medium" data-testid="editor-active-bg-label">
+            <p className="text-xs text-text-primary font-semibold" data-testid="editor-active-bg-label">
               {bgType === 'transparent'
                 ? 'Transparent PNG'
                 : bgType === 'preset'
@@ -690,16 +724,16 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
             </p>
           </div>
 
-          {/* Position & Scale (No Distortion) */}
-          <div className="space-y-3 pt-3 border-t border-white/[0.07]">
+          {/* Position & Scale */}
+          <div className="space-y-3 pt-3 border-t border-gray-200">
             <div className="flex items-center justify-between">
               <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                Position & Scale
+                Position &amp; Scale
               </p>
               <button
                 type="button"
                 onClick={() => setTransform({ x: 0, y: 0, scale: 0.85 })}
-                className="text-[11px] text-accent hover:underline"
+                className="text-[11px] font-medium text-accent hover:underline"
               >
                 Center
               </button>
@@ -708,7 +742,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] text-text-secondary">
                 <span>Scale</span>
-                <span className="font-mono">{Math.round(transform.scale * 100)}%</span>
+                <span className="font-mono text-text-primary">{Math.round(transform.scale * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -720,14 +754,14 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   setTransform((prev) => ({ ...prev, scale: Number(e.target.value) }))
                 }
                 data-testid="editor-scale-slider"
-                className="w-full accent-[#1EA7FF]"
+                className="w-full accent-[#0284C7]"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] text-text-secondary">
                 <span>Horizontal (X)</span>
-                <span className="font-mono">{Math.round(transform.x * 100)}%</span>
+                <span className="font-mono text-text-primary">{Math.round(transform.x * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -736,14 +770,14 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 step={0.02}
                 value={transform.x}
                 onChange={(e) => setTransform((prev) => ({ ...prev, x: Number(e.target.value) }))}
-                className="w-full accent-[#1EA7FF]"
+                className="w-full accent-[#0284C7]"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] text-text-secondary">
                 <span>Vertical (Y)</span>
-                <span className="font-mono">{Math.round(transform.y * 100)}%</span>
+                <span className="font-mono text-text-primary">{Math.round(transform.y * 100)}%</span>
               </div>
               <input
                 type="range"
@@ -752,13 +786,13 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 step={0.02}
                 value={transform.y}
                 onChange={(e) => setTransform((prev) => ({ ...prev, y: Number(e.target.value) }))}
-                className="w-full accent-[#1EA7FF]"
+                className="w-full accent-[#0284C7]"
               />
             </div>
           </div>
 
           {/* Usage & Download Entitlement */}
-          <div className="space-y-3 pt-3 border-t border-white/[0.07]">
+          <div className="space-y-3 pt-3 border-t border-gray-200">
             <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
               Download Options
             </p>
@@ -770,8 +804,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   onClick={() => setFormat('jpeg')}
                   className={`py-1.5 rounded-lg text-xs font-mono border ${
                     format === 'jpeg'
-                      ? 'border-accent bg-accent/10 text-white'
-                      : 'border-white/[0.08] text-text-secondary'
+                      ? 'border-[#0B0D12] bg-[#0B0D12] text-white'
+                      : 'border-gray-200 text-text-secondary'
                   }`}
                 >
                   JPG
@@ -781,8 +815,8 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   onClick={() => setFormat('png')}
                   className={`py-1.5 rounded-lg text-xs font-mono border ${
                     format === 'png'
-                      ? 'border-accent bg-accent/10 text-white'
-                      : 'border-white/[0.08] text-text-secondary'
+                      ? 'border-[#0B0D12] bg-[#0B0D12] text-white'
+                      : 'border-gray-200 text-text-secondary'
                   }`}
                 >
                   PNG
@@ -810,14 +844,18 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               disabled={!hasImage || isFreeLockedHd || Boolean(downloading)}
               onClick={() => handleDownload('hd')}
               data-testid="download-hd-btn"
-              className="btn-outline w-full !py-2.5 text-xs"
+              className={
+                isFreeLockedHd
+                  ? 'btn-outline w-full !py-2.5 text-xs'
+                  : 'btn-accent w-full !py-2.5 text-xs'
+              }
             >
               {downloading === 'hd' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : isFreeLockedHd ? (
                 <Lock className="w-3.5 h-3.5 text-text-muted" />
               ) : (
-                <Download className="w-4 h-4 text-accent" />
+                <Download className="w-4 h-4" />
               )}
               {isFreeLockedHd
                 ? 'HD Export (Unlocked at $0.29/img)'
@@ -826,22 +864,22 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                   : 'Download Full HD'}
             </button>
 
-            <div className="p-3 rounded-lg bg-bg-surface border border-white/[0.06] space-y-1 text-[11px]">
+            <div className="p-3 rounded-lg bg-bg-subtle border border-gray-200 space-y-1 text-[11px]">
               <div className="flex justify-between text-text-secondary">
                 <span>Free Remaining</span>
-                <span className="font-mono text-white" data-testid="editor-free-remaining">
+                <span className="font-mono text-text-primary font-semibold" data-testid="editor-free-remaining">
                   {isUnlimited ? 'Unlimited' : `${usage.remainingFreeImages} / ${usage.freeLimit}`}
                 </span>
               </div>
               <div className="flex justify-between text-text-secondary">
                 <span>Processed Total</span>
-                <span className="font-mono text-white" data-testid="editor-total-processed">
+                <span className="font-mono text-text-primary font-semibold" data-testid="editor-total-processed">
                   {usage.totalImagesProcessed}
                 </span>
               </div>
               <div className="flex justify-between text-text-secondary">
                 <span>{isUnlimited ? 'Account Plan' : 'Tracked ($0.29/img)'}</span>
-                <span className="font-mono text-accent" data-testid="editor-billable-usd">
+                <span className="font-mono text-accent font-semibold" data-testid="editor-billable-usd">
                   {isUnlimited ? 'Unlimited Free' : `$${usage.billableAmountUsd}`}
                 </span>
               </div>

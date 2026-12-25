@@ -32,14 +32,17 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+    <div className="min-h-[calc(100vh-4rem)] bg-bg-subtle flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md space-y-6">
-        <Link href="/login" className="inline-flex items-center gap-1.5 text-xs text-text-secondary hover:text-white">
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1.5 text-xs text-text-secondary hover:text-text-primary"
+        >
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign In
         </Link>
 
         <div className="space-y-1.5">
-          <h1 className="font-display font-bold text-3xl text-white">Reset password</h1>
+          <h1 className="font-display font-bold text-3xl text-text-primary">Reset password</h1>
           <p className="text-sm text-text-secondary">
             Enter your account email and we&apos;ll send a reset link.
           </p>
@@ -47,14 +50,14 @@ export default function ForgotPasswordPage() {
 
         <form onSubmit={handleSubmit} className="studio-panel p-6 sm:p-7 space-y-4">
           {error ? (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               {error}
             </div>
           ) : null}
 
           {sentMessage ? (
-            <div className="p-3.5 rounded-lg bg-accent/10 border border-accent/30 text-accent text-xs flex items-start gap-2">
+            <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{sentMessage}</span>
             </div>

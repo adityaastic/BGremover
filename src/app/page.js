@@ -1,189 +1,422 @@
 import Link from 'next/link';
-import { ArrowRight, Car, Bike, Check, Upload, Scissors, Download } from 'lucide-react';
+import {
+  ArrowRight,
+  Car,
+  Bike,
+  Check,
+  Upload,
+  Scissors,
+  Download,
+  Cpu,
+  Layers,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
+import BeforeAfterSlider from '@/components/BeforeAfterSlider';
 import LandingShowcase from '@/components/LandingShowcase';
 import { getCustomerSession } from '@/lib/customer-auth';
 
 export const dynamic = 'force-dynamic';
 
+const CAR_TRANSFORMATIONS = [
+  {
+    title: 'Rear 3/4 Coupe → Concrete Gallery',
+    model: 'Porsche Panamera Turbo',
+    before: '/images/showcase/car-panamera-before.webp',
+    after: '/images/showcase/car-panamera-after.webp',
+    beforeLabel: 'HIGHWAY',
+    afterLabel: 'CONCRETE GALLERY',
+  },
+  {
+    title: 'Performance Sedan → Pure White Studio',
+    model: 'BMW M5 Sedan',
+    before: '/images/showcase/car-bmw-before.webp',
+    after: '/images/showcase/car-bmw-after.webp',
+    beforeLabel: 'STREET',
+    afterLabel: 'WHITE STUDIO',
+  },
+  {
+    title: 'Compact SUV → Warm Showroom Loft',
+    model: 'Modern SUV',
+    before: '/images/showcase/car-suv-before.webp',
+    after: '/images/showcase/car-suv-after.webp',
+    beforeLabel: 'OUTDOOR',
+    afterLabel: 'WARM LOFT',
+  },
+];
+
+const BIKE_TRANSFORMATIONS = [
+  {
+    title: 'Superbike → Pure White Studio',
+    model: 'Ducati SuperSport',
+    before: '/images/showcase/bike-ducati-before.webp',
+    after: '/images/showcase/bike-ducati-after.webp',
+    beforeLabel: 'GARAGE',
+    afterLabel: 'WHITE STUDIO',
+  },
+  {
+    title: 'Electric Street Bike → Canyon Highway',
+    model: 'Harley-Davidson LiveWire',
+    before: '/images/showcase/bike-livewire-before.webp',
+    after: '/images/showcase/bike-livewire-after.webp',
+    beforeLabel: 'WALL',
+    afterLabel: 'CANYON SUNSET',
+  },
+  {
+    title: 'Cruiser Motorcycle → Obsidian Showroom',
+    model: 'Matte Black Cruiser',
+    before: '/images/showcase/bike-cruiser-before.webp',
+    after: '/images/showcase/bike-cruiser-after.webp',
+    beforeLabel: 'ROAD',
+    afterLabel: 'OBSIDIAN STUDIO',
+  },
+];
+
 export default async function HomePage() {
   const user = await getCustomerSession().catch(() => null);
 
   return (
-    <div className="bg-bg text-text-primary">
-      {/* Hero */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-14 pb-20 lg:pt-20 lg:pb-28">
+    <div className="bg-white text-text-primary">
+      {/* 1. HERO SECTION */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-20 lg:pt-18 lg:pb-24">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-5 space-y-6">
-            <p className="section-label">TSW Auto AI · Automotive Background Studio</p>
-            <h1 className="font-display font-bold text-4xl sm:text-5xl lg:text-[54px] leading-[1.06] tracking-tight text-white">
-              Remove. Replace. Transform.
+            <p className="section-label">TSW Auto AI · Remove. Replace. Transform.</p>
+            <h1 className="font-display font-bold text-4xl sm:text-5xl lg:text-[52px] leading-[1.06] text-text-primary">
+              Transform Your Vehicle Photos with AI
             </h1>
             <p className="text-base text-text-secondary leading-relaxed max-w-md">
-              Upload any car or motorcycle photo. Remove cluttered backgrounds locally with AI, place
-              your vehicle into a clean studio backdrop, and export in seconds.
+              Remove distracting backgrounds from car and motorcycle photos in seconds, place every
+              vehicle into a clean commercial showroom, and download ready-to-publish listings.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link
-                href={user ? '/dashboard' : '/signup'}
-                className="btn-primary"
-              >
-                {user ? 'Open Dashboard' : 'Start Free — 2 Images'}
+              <Link href={user ? '/dashboard' : '/signup'} className="btn-primary">
+                {user ? 'Open Dashboard' : 'Start Editing Free'}
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link
-                href={user ? '/editor' : '/login'}
-                className="btn-outline"
-              >
-                {user ? 'Open Editor' : 'Log In'}
-              </Link>
+              <a href="#showcase" className="btn-outline">
+                Explore Examples
+              </a>
             </div>
 
-            <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-text-muted font-mono">
+            <div className="pt-5 border-t border-gray-200 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-text-muted font-mono">
               <span className="inline-flex items-center gap-1.5 text-text-secondary">
-                <Car className="w-3.5 h-3.5 text-accent" /> Cars
+                <Car className="w-3.5 h-3.5 text-accent" /> Cars &amp; SUVs
               </span>
               <span className="inline-flex items-center gap-1.5 text-text-secondary">
                 <Bike className="w-3.5 h-3.5 text-accent" /> Motorcycles
               </span>
-              <span>2 Free Images</span>
-              <span>Then $0.29 / image</span>
+              <span>First 2 Free</span>
+              <span>$0.29 / image after</span>
             </div>
           </div>
 
           <div className="lg:col-span-7">
-            <LandingShowcase />
+            <BeforeAfterSlider
+              beforeImage="/images/showcase/hero-porsche-before.webp"
+              afterImage="/images/showcase/hero-porsche-after.webp"
+              beforeLabel="ORIGINAL"
+              afterLabel="TSW AUTO AI"
+              caption="Porsche 911 GT3 — Alpine Snow to Obsidian Showroom"
+              alt="Porsche 911 GT3 before and after AI background replacement"
+              aspectClass="aspect-[16/10]"
+              initialPosition={46}
+              priority
+            />
           </div>
         </div>
       </section>
 
-      {/* How It Works */}
-      <section id="how-it-works" className="border-t border-white/[0.07]">
+      {/* 2. HOW IT WORKS (3 Simple Steps) */}
+      <section id="how-it-works" className="bg-bg-subtle border-y border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
-          <div className="max-w-lg mb-12">
-            <p className="section-label mb-2">Workflow</p>
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-white">
-              Three steps from street photo to showroom listing.
+          <div className="max-w-xl mb-12">
+            <p className="section-label mb-2">How It Works</p>
+            <h2 className="font-display font-bold text-3xl text-text-primary">
+              Three steps from raw photo to showroom-ready image.
             </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div className="space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-accent">
+                <Upload className="w-4 h-4" />
+              </div>
+              <p className="font-mono text-xs text-text-muted">STEP 01</p>
+              <h3 className="font-display font-semibold text-lg text-text-primary">
+                Upload Car or Bike
+              </h3>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Select Car or Bike and drop any JPG, PNG, or WEBP photo directly into the studio.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-accent">
+                <Scissors className="w-4 h-4" />
+              </div>
+              <p className="font-mono text-xs text-text-muted">STEP 02</p>
+              <h3 className="font-display font-semibold text-lg text-text-primary">
+                Automatic Local AI Cutout
+              </h3>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Our local neural segmentation model removes the background cleanly and creates a
+                transparent PNG with sharp wheel and mirror edges.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-white border border-gray-200 flex items-center justify-center text-accent">
+                <Download className="w-4 h-4" />
+              </div>
+              <p className="font-mono text-xs text-text-muted">STEP 03</p>
+              <h3 className="font-display font-semibold text-lg text-text-primary">
+                Replace Backdrop &amp; Export
+              </h3>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Place your vehicle onto a studio showroom or custom background, adjust scale and
+                position, and download instantly.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. BEFORE & AFTER SHOWCASE (4 Distinct Vehicles & Workflows) */}
+      <section id="showcase" className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
+        <div className="max-w-xl mb-10">
+          <p className="section-label mb-2">Before &amp; After Showcase</p>
+          <h2 className="font-display font-bold text-3xl text-text-primary">
+            Real cutouts. Real studio replacements.
+          </h2>
+          <p className="text-sm text-text-secondary mt-2">
+            Inspect both transparent PNG isolation and full studio/outdoor backdrop compositing
+            across cars and motorcycles.
+          </p>
+        </div>
+
+        <LandingShowcase />
+      </section>
+
+      {/* 4. CAR PHOTO TRANSFORMATIONS */}
+      <section className="bg-bg-subtle border-y border-gray-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-xl">
+              <p className="section-label mb-2">Cars &amp; SUVs</p>
+              <h2 className="font-display font-bold text-3xl text-text-primary">
+                Car Photo Transformations
+              </h2>
+              <p className="text-sm text-text-secondary mt-2">
+                Consistent dealership photography across sports coupes, performance sedans, and
+                modern SUVs from any angle.
+              </p>
+            </div>
+            <Link
+              href={user ? '/editor?vehicle=car' : '/signup'}
+              className="btn-outline self-start sm:self-auto"
+            >
+              Edit a Car Photo <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="studio-panel p-6 space-y-3">
-              <div className="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-accent">
-                <Upload className="w-4 h-4" />
+            {CAR_TRANSFORMATIONS.map((item) => (
+              <div key={item.model} className="space-y-3">
+                <BeforeAfterSlider
+                  beforeImage={item.before}
+                  afterImage={item.after}
+                  beforeLabel={item.beforeLabel}
+                  afterLabel={item.afterLabel}
+                  alt={item.title}
+                  aspectClass="aspect-[16/10]"
+                  initialPosition={44}
+                />
+                <div>
+                  <p className="font-display font-semibold text-sm text-text-primary">{item.model}</p>
+                  <p className="text-xs text-text-muted">{item.title}</p>
+                </div>
               </div>
-              <p className="font-mono text-xs text-text-muted">01</p>
-              <h3 className="font-display font-semibold text-lg text-white">Upload Car or Bike</h3>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. MOTORCYCLE PHOTO TRANSFORMATIONS */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="max-w-xl">
+            <p className="section-label mb-2">Motorcycles &amp; Superbikes</p>
+            <h2 className="font-display font-bold text-3xl text-text-primary">
+              Motorcycle Photo Transformations
+            </h2>
+            <p className="text-sm text-text-secondary mt-2">
+              Clean isolation around spoked wheels, handlebars, mirrors, and exhausts for commercial
+              bike listings.
+            </p>
+          </div>
+          <Link
+            href={user ? '/editor?vehicle=bike' : '/signup'}
+            className="btn-outline self-start sm:self-auto"
+          >
+            Edit a Bike Photo <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {BIKE_TRANSFORMATIONS.map((item) => (
+            <div key={item.model} className="space-y-3">
+              <BeforeAfterSlider
+                beforeImage={item.before}
+                afterImage={item.after}
+                beforeLabel={item.beforeLabel}
+                afterLabel={item.afterLabel}
+                alt={item.title}
+                aspectClass="aspect-[16/10]"
+                initialPosition={44}
+              />
+              <div>
+                <p className="font-display font-semibold text-sm text-text-primary">{item.model}</p>
+                <p className="text-xs text-text-muted">{item.title}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 6. WHY CHOOSE TSW AUTO AI */}
+      <section className="bg-bg-subtle border-y border-gray-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
+          <div className="max-w-xl mb-12">
+            <p className="section-label mb-2">Why TSW Auto AI</p>
+            <h2 className="font-display font-bold text-3xl text-text-primary">
+              Purpose-built for automotive photography.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="space-y-2.5">
+              <Cpu className="w-5 h-5 text-accent" />
+              <h3 className="font-display font-semibold text-base text-text-primary">
+                Real Local AI Engine
+              </h3>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Choose Car or Motorcycle and drop your JPG, PNG, or WEBP photo directly from your
-                computer or phone.
+                Neural segmentation runs directly on our server without sending your inventory to
+                external third-party AI APIs.
               </p>
             </div>
 
-            <div className="studio-panel p-6 space-y-3">
-              <div className="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-accent">
-                <Scissors className="w-4 h-4" />
-              </div>
-              <p className="font-mono text-xs text-text-muted">02</p>
-              <h3 className="font-display font-semibold text-lg text-white">Automatic AI Cutout</h3>
+            <div className="space-y-2.5">
+              <Layers className="w-5 h-5 text-accent" />
+              <h3 className="font-display font-semibold text-base text-text-primary">
+                Showroom Backdrops
+              </h3>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Our local neural segmentation model cleanly isolates wheels, mirrors, and body lines
-                into a crisp transparent PNG.
+                Switch between studio cycloramas, concrete galleries, outdoor roads, or upload your
+                own branded dealership backdrop.
               </p>
             </div>
 
-            <div className="studio-panel p-6 space-y-3">
-              <div className="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-accent">
-                <Download className="w-4 h-4" />
-              </div>
-              <p className="font-mono text-xs text-text-muted">03</p>
-              <h3 className="font-display font-semibold text-lg text-white">Replace & Export</h3>
+            <div className="space-y-2.5">
+              <Zap className="w-5 h-5 text-accent" />
+              <h3 className="font-display font-semibold text-base text-text-primary">
+                Fast Project Workflow
+              </h3>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Pick a studio showroom backdrop or upload your own background, fine-tune scale and
-                placement, and download.
+                Organize edits cleanly into Working Projects and Completed Projects, and resume or
+                re-download anytime.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <ShieldCheck className="w-5 h-5 text-accent" />
+              <h3 className="font-display font-semibold text-base text-text-primary">
+                Accurate Proportions
+              </h3>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Reposition and scale cars and bikes cleanly with aspect-ratio locking so wheels and
+                body lines never distort.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Simple Pricing */}
-      <section id="pricing" className="border-t border-white/[0.07]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
-          <div className="max-w-lg mb-12">
-            <p className="section-label mb-2">Simple Pricing</p>
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-white">
-              Try it free. Pay only per image after that.
-            </h2>
+      {/* 7. SIMPLE PRICING */}
+      <section id="pricing" className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
+        <div className="max-w-xl mb-12">
+          <p className="section-label mb-2">Pricing</p>
+          <h2 className="font-display font-bold text-3xl text-text-primary">
+            Start free. Simple per-image pricing after.
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
+          <div className="studio-panel p-8 flex flex-col justify-between space-y-6">
+            <div className="space-y-3">
+              <p className="font-mono text-xs uppercase tracking-wider text-text-muted">
+                Free Trial
+              </p>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-4xl text-text-primary">$0</span>
+                <span className="text-sm text-text-secondary">first 2 images</span>
+              </div>
+              <p className="text-sm text-text-secondary">
+                Try real AI vehicle cutouts and backdrop replacement on your own car or bike photos.
+              </p>
+              <ul className="pt-3 space-y-2.5 text-sm text-text-secondary">
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />2 free processed images per
+                  account
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />
+                  Transparent PNG &amp; built-in studio gallery
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />
+                  Web-ready downloads up to 500 KB
+                </li>
+              </ul>
+            </div>
+            <Link href={user ? '/dashboard' : '/signup'} className="btn-outline w-full">
+              {user ? 'Open Dashboard' : 'Start Editing Free'}
+            </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
-            <div className="studio-panel p-7 flex flex-col justify-between space-y-6">
-              <div className="space-y-3">
-                <p className="font-mono text-xs uppercase tracking-wider text-text-muted">
-                  Free Trial
-                </p>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display font-bold text-4xl text-white">$0</span>
-                  <span className="text-sm text-text-secondary">first 2 images</span>
-                </div>
-                <p className="text-sm text-text-secondary">
-                  Test real AI vehicle background removal and studio replacement on your own cars or
-                  bikes.
-                </p>
-                <ul className="pt-3 space-y-2 text-sm text-text-secondary">
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />2 free processed images per
-                    account
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />
-                    Transparent PNG & studio backdrop gallery
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />
-                    Download up to 500 KB
-                  </li>
-                </ul>
+          <div className="studio-panel p-8 border-gray-900 bg-bg-subtle flex flex-col justify-between space-y-6">
+            <div className="space-y-3">
+              <p className="font-mono text-xs uppercase tracking-wider text-accent">
+                Pay-As-You-Go
+              </p>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-4xl text-text-primary">$0.29</span>
+                <span className="text-sm text-text-secondary">per image</span>
               </div>
-              <Link href={user ? '/dashboard' : '/signup'} className="btn-outline w-full">
-                {user ? 'Go to Dashboard' : 'Create Free Account'}
-              </Link>
+              <p className="text-sm text-text-secondary">
+                No monthly subscription required. Track usage per processed vehicle with full HD
+                export unlocked.
+              </p>
+              <ul className="pt-3 space-y-2.5 text-sm text-text-secondary">
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />
+                  Full HD PNG &amp; JPG downloads unlocked
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />
+                  Custom background uploads &amp; saved projects
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-accent shrink-0" />
+                  Working &amp; Completed project folders
+                </li>
+              </ul>
             </div>
-
-            <div className="studio-panel p-7 border-accent/35 flex flex-col justify-between space-y-6">
-              <div className="space-y-3">
-                <p className="font-mono text-xs uppercase tracking-wider text-accent">
-                  Standard Usage
-                </p>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display font-bold text-4xl text-white">$0.29</span>
-                  <span className="text-sm text-text-secondary">per image</span>
-                </div>
-                <p className="text-sm text-text-secondary">
-                  Transparent per-image pricing after your 2 free images. Usage tracked per account
-                  with no subscription lock-in.
-                </p>
-                <ul className="pt-3 space-y-2 text-sm text-text-secondary">
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />
-                    Full HD PNG & JPG downloads unlocked
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />
-                    Custom background uploads & saved projects
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-accent shrink-0" />
-                    Working & Completed project folders
-                  </li>
-                </ul>
-              </div>
-              <Link href={user ? '/editor' : '/signup'} className="btn-primary w-full">
-                {user ? 'Open Studio Editor' : 'Get Started'}
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
+            <Link href={user ? '/editor' : '/signup'} className="btn-primary w-full">
+              {user ? 'Open Image Editor' : 'Create Free Account'}
+              <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </section>

@@ -1,68 +1,110 @@
 'use client';
 
 import { useState } from 'react';
-import { Car, Bike } from 'lucide-react';
 import BeforeAfterSlider from './BeforeAfterSlider';
 
-const SAMPLES = {
-  car: {
-    label: 'Car',
-    before: '/images/autocut/car-before.jpg',
-    after: '/images/autocut/car-after.jpg',
-    caption: 'AI Cutout + Obsidian Showroom',
+const SHOWCASE_EXAMPLES = [
+  {
+    id: 'car-transparent',
+    tab: 'Car → Transparent',
+    title: 'Original Car Photo → Transparent PNG',
+    subtitle: 'Chevrolet Camaro SS isolated cleanly from outdoor desert terrain with crisp alpha edges.',
+    before: '/images/showcase/car-camaro-before.webp',
+    after: '/images/showcase/car-camaro-cutout.webp',
+    beforeLabel: 'ORIGINAL CAR',
+    afterLabel: 'TRANSPARENT PNG',
+    beforeCheckerboard: false,
+    afterCheckerboard: true,
   },
-  bike: {
-    label: 'Bike',
-    before: '/images/autocut/bike-before.jpg',
-    after: '/images/autocut/bike-after.jpg',
-    caption: 'AI Cutout + Pure White Studio',
+  {
+    id: 'car-studio',
+    tab: 'Transparent → Studio',
+    title: 'Transparent Car → Premium Studio Background',
+    subtitle: 'BMW M5 Sedan composited from a transparent cutout onto a Pure White Infinity Cyclorama.',
+    before: '/images/showcase/car-bmw-cutout.webp',
+    after: '/images/showcase/car-bmw-after.webp',
+    beforeLabel: 'TRANSPARENT PNG',
+    afterLabel: 'STUDIO BACKDROP',
+    beforeCheckerboard: true,
+    afterCheckerboard: false,
   },
-};
+  {
+    id: 'bike-transparent',
+    tab: 'Bike → Transparent',
+    title: 'Original Bike Photo → Transparent PNG',
+    subtitle: 'Ducati SuperSport lifted cleanly from a dim garage with sharp spokes, mirrors, and fairings.',
+    before: '/images/showcase/bike-ducati-before.webp',
+    after: '/images/showcase/bike-ducati-cutout.webp',
+    beforeLabel: 'ORIGINAL BIKE',
+    afterLabel: 'TRANSPARENT PNG',
+    beforeCheckerboard: false,
+    afterCheckerboard: true,
+  },
+  {
+    id: 'bike-outdoor',
+    tab: 'Bike → Cinematic',
+    title: 'Transparent Bike → Cinematic Outdoor Background',
+    subtitle: 'Harley-Davidson LiveWire placed directly onto a red-rock canyon sunset highway.',
+    before: '/images/showcase/bike-livewire-cutout.webp',
+    after: '/images/showcase/bike-livewire-after.webp',
+    beforeLabel: 'TRANSPARENT PNG',
+    afterLabel: 'CINEMATIC OUTDOOR',
+    beforeCheckerboard: true,
+    afterCheckerboard: false,
+  },
+];
 
 export default function LandingShowcase() {
-  const [active, setActive] = useState('car');
-  const current = SAMPLES[active];
+  const [activeId, setActiveId] = useState(SHOWCASE_EXAMPLES[0].id);
+  const current = SHOWCASE_EXAMPLES.find((ex) => ex.id === activeId) || SHOWCASE_EXAMPLES[0];
 
   return (
-    <div className="space-y-4">
-      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-bg-card border border-white/[0.08]">
-        <button
-          type="button"
-          onClick={() => setActive('car')}
-          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-            active === 'car'
-              ? 'bg-accent text-[#06090F] font-semibold'
-              : 'text-text-secondary hover:text-white'
-          }`}
-        >
-          <Car className="w-3.5 h-3.5" />
-          Cars
-        </button>
-        <button
-          type="button"
-          onClick={() => setActive('bike')}
-          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-            active === 'bike'
-              ? 'bg-accent text-[#06090F] font-semibold'
-              : 'text-text-secondary hover:text-white'
-          }`}
-        >
-          <Bike className="w-3.5 h-3.5" />
-          Bikes / Motorcycles
-        </button>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2">
+        {SHOWCASE_EXAMPLES.map((ex) => {
+          const active = ex.id === activeId;
+          return (
+            <button
+              key={ex.id}
+              type="button"
+              onClick={() => setActiveId(ex.id)}
+              className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-medium border transition-colors ${
+                active
+                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                  : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400 hover:text-text-primary'
+              }`}
+            >
+              {ex.tab}
+            </button>
+          );
+        })}
       </div>
 
-      <BeforeAfterSlider
-        key={active}
-        beforeImage={current.before}
-        afterImage={current.after}
-        beforeLabel="ORIGINAL"
-        afterLabel="TSW AUTO AI"
-        caption={current.caption}
-        alt={`TSW Auto AI ${current.label} background removal comparison`}
-        aspectClass="aspect-[16/10]"
-        priority
-      />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="lg:col-span-8">
+          <BeforeAfterSlider
+            key={current.id}
+            beforeImage={current.before}
+            afterImage={current.after}
+            beforeLabel={current.beforeLabel}
+            afterLabel={current.afterLabel}
+            beforeCheckerboard={current.beforeCheckerboard}
+            afterCheckerboard={current.afterCheckerboard}
+            alt={current.title}
+            aspectClass="aspect-[16/10]"
+          />
+        </div>
+        <div className="lg:col-span-4 space-y-4">
+          <p className="section-label">Interactive Comparison</p>
+          <h3 className="font-display font-bold text-2xl text-text-primary leading-snug">
+            {current.title}
+          </h3>
+          <p className="text-sm text-text-secondary leading-relaxed">{current.subtitle}</p>
+          <p className="text-xs font-mono text-text-muted pt-2 border-t border-gray-200">
+            Drag the handle left or right to inspect edge accuracy around tires, mirrors, and glass.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

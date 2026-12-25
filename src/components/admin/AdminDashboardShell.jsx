@@ -77,13 +77,15 @@ export default function AdminDashboardShell({ session }) {
     <div className="min-h-screen bg-bg text-text-primary flex">
       {/* Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#080C15] border-r border-slate-400/12 flex flex-col transition-transform lg:translate-x-0 ${
+        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 flex flex-col transition-transform lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="p-5 border-b border-slate-400/12 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-8 w-auto object-contain" />
+        <div className="p-5 border-b border-gray-200 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="inline-flex items-center bg-[#070B14] px-2 py-1 rounded-lg">
+              <img src="/images/tsw-logo.png" alt="TSW Auto AI" className="h-6 w-auto object-contain" />
+            </span>
             <div className="leading-tight">
               <p className="font-display font-bold text-sm text-text-primary">TSW AUTO AI</p>
               <p className="text-[10px] font-mono text-accent uppercase">{session.role}</p>
@@ -147,7 +149,7 @@ export default function AdminDashboardShell({ session }) {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-slate-400/12 bg-[#080C15]/80 backdrop-blur px-6 flex items-center justify-between lg:hidden">
+        <header className="h-16 border-b border-gray-200 bg-white/95 backdrop-blur px-6 flex items-center justify-between lg:hidden">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}

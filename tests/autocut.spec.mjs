@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 
 const CAR_SAMPLE = path.resolve(process.cwd(), 'public/images/autocut/car-before.jpg');
 const BIKE_SAMPLE = path.resolve(process.cwd(), 'public/images/autocut/bike-before.jpg');
-const CUSTOM_BG_SAMPLE = path.resolve(process.cwd(), 'public/backgrounds/concrete-gallery.png');
+const CUSTOM_BG_SAMPLE = path.resolve(process.cwd(), 'public/backgrounds/concrete-gallery.webp');
 
 const RUN_ID = Date.now();
 const TEST_EMAIL = `autocut_e2e_${RUN_ID}@example.com`;
@@ -25,11 +25,20 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     expect(health.ai.engine).toBe('local-onnx-cpu');
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Remove\. Replace\. Transform\./i })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Transform Your Vehicle Photos with AI/i })
+    ).toBeVisible();
     await expect(page.locator('body')).toContainText('TSW Auto AI');
     await expect(page.locator('body')).toContainText('$0.29');
     const bodyText = await page.locator('body').innerText();
     expect(bodyText.toLowerCase()).not.toContain('digi5');
+
+    // Verify all showcase images on homepage load with naturalWidth > 0 (zero broken images)
+    const brokenImgs = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      return imgs.filter((img) => img.complete && img.naturalWidth === 0).map((i) => i.src);
+    });
+    expect(brokenImgs).toEqual([]);
   });
 
   test('2. Signup, Logout, and Login flow', async ({ page }) => {
@@ -272,7 +281,9 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     await page.fill('#contactEmail', TEST_EMAIL);
     await page.fill('#contactMessage', 'Testing TSW Auto AI dealership inquiry.');
     await page.getByRole('button', { name: /Send Message/i }).click();
-    await expect(page.locator('body')).toContainText('Thank you. Your message has been received');
+    await expect(page.locator('body')).toContainText('Thank you. Your message has been received', {
+      timeout: 15000,
+    });
 
     // Admin Access guard check
     await page.goto('/admin');

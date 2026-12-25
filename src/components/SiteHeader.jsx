@@ -46,21 +46,26 @@ export default function SiteHeader({ initialUser = null }) {
       ]
     : [
         { href: '/#how-it-works', label: 'How It Works' },
+        { href: '/#showcase', label: 'Examples' },
         { href: '/#pricing', label: 'Pricing' },
         { href: '/contact', label: 'Contact' },
       ];
 
   return (
-    <header className="fixed top-0 inset-x-0 z-40 h-16 bg-bg/92 backdrop-blur-md border-b border-white/[0.07]">
+    <header className="fixed top-0 inset-x-0 z-40 h-16 bg-white/95 backdrop-blur-md border-b border-gray-200">
       <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-        {/* Brand */}
+        {/* Brand Emblem */}
         <Link href={user ? '/dashboard' : '/'} className="flex items-center gap-2.5 shrink-0">
-          <img
-            src="/images/tsw-logo.png"
-            alt="TSW Auto AI"
-            className="h-10 w-auto object-contain"
-          />
-          <span className="sr-only">TSW Auto AI</span>
+          <span className="inline-flex items-center bg-[#070B14] px-2.5 py-1 rounded-lg">
+            <img
+              src="/images/tsw-logo.png"
+              alt="TSW Auto AI"
+              className="h-7 w-auto object-contain"
+            />
+          </span>
+          <span className="font-display font-bold text-[15px] tracking-tight text-text-primary hidden sm:inline">
+            TSW Auto AI
+          </span>
         </Link>
 
         {/* Desktop Nav */}
@@ -74,8 +79,8 @@ export default function SiteHeader({ initialUser = null }) {
                 href={item.href}
                 className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
                   active
-                    ? 'text-white bg-white/[0.07]'
-                    : 'text-text-secondary hover:text-white hover:bg-white/[0.04]'
+                    ? 'text-text-primary bg-gray-100 font-semibold'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-gray-50'
                 }`}
               >
                 {item.label}
@@ -90,7 +95,7 @@ export default function SiteHeader({ initialUser = null }) {
             <>
               <Link
                 href="/profile"
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-text-secondary hover:text-white border border-white/[0.08]"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary border border-gray-200 bg-gray-50"
               >
                 <User className="w-3.5 h-3.5 text-accent" />
                 <span className="max-w-[120px] truncate">{user.name}</span>
@@ -98,7 +103,7 @@ export default function SiteHeader({ initialUser = null }) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-gray-100 inline-flex items-center gap-1.5"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Logout
@@ -108,12 +113,12 @@ export default function SiteHeader({ initialUser = null }) {
             <>
               <Link
                 href="/login"
-                className="px-3.5 py-2 rounded-lg text-sm font-medium text-text-secondary hover:text-white"
+                className="px-3.5 py-2 rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary"
               >
                 Log in
               </Link>
               <Link href="/signup" className="btn-primary !py-2 !px-4 text-sm">
-                Start Free
+                Start Editing Free
               </Link>
             </>
           )}
@@ -124,7 +129,7 @@ export default function SiteHeader({ initialUser = null }) {
           type="button"
           aria-label="Toggle navigation"
           onClick={() => setMobileOpen((v) => !v)}
-          className="md:hidden p-2 rounded-lg text-text-secondary hover:text-white hover:bg-white/[0.06]"
+          className="md:hidden p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-gray-100"
         >
           {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
@@ -132,18 +137,18 @@ export default function SiteHeader({ initialUser = null }) {
 
       {/* Mobile Drawer */}
       {mobileOpen ? (
-        <div className="md:hidden bg-bg-card border-b border-white/[0.08] px-4 py-4 space-y-1.5">
+        <div className="md:hidden bg-white border-b border-gray-200 px-4 py-4 space-y-1.5 shadow-sm">
           {navLinks.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               onClick={() => setMobileOpen(false)}
-              className="block px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:text-white hover:bg-white/[0.05]"
+              className="block px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-gray-50"
             >
               {item.label}
             </Link>
           ))}
-          <div className="pt-3 mt-2 border-t border-white/[0.08] flex flex-col gap-2">
+          <div className="pt-3 mt-2 border-t border-gray-200 flex flex-col gap-2">
             {user ? (
               <button
                 type="button"
@@ -166,7 +171,7 @@ export default function SiteHeader({ initialUser = null }) {
                   onClick={() => setMobileOpen(false)}
                   className="btn-primary w-full !py-2.5 text-sm"
                 >
-                  Start Free
+                  Start Editing Free
                 </Link>
               </>
             )}
