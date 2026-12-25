@@ -7,10 +7,10 @@ const SHOWCASE_EXAMPLES = [
   {
     id: 'car-transparent',
     tab: 'Car → Transparent',
-    title: 'Original Car Photo → Transparent PNG',
-    subtitle: 'Chevrolet Camaro SS isolated cleanly from outdoor desert terrain with crisp alpha edges.',
-    before: '/images/showcase/car-camaro-before.webp',
-    after: '/images/showcase/car-camaro-cutout.webp',
+    title: 'Original Dealership Bay Photo → Transparent PNG',
+    subtitle: 'White BMW X1 isolated cleanly from a busy service bay with crisp edges around tires, mirrors, and glass.',
+    before: '/images/showcase/dealer-bmw-before.webp',
+    after: '/images/showcase/dealer-bmw-cutout.webp',
     beforeLabel: 'ORIGINAL CAR',
     afterLabel: 'TRANSPARENT PNG',
     beforeCheckerboard: false,
@@ -18,13 +18,13 @@ const SHOWCASE_EXAMPLES = [
   },
   {
     id: 'car-studio',
-    tab: 'Transparent → Studio',
-    title: 'Transparent Car → Premium Studio Background',
-    subtitle: 'BMW M5 Sedan composited from a transparent cutout onto a Pure White Infinity Cyclorama.',
-    before: '/images/showcase/car-bmw-cutout.webp',
-    after: '/images/showcase/car-bmw-after.webp',
+    tab: 'Transparent → Dealership Showroom',
+    title: 'Transparent Car → Branded LED Showroom',
+    subtitle: 'Honda Civic composited onto Lallier Honda Chambly LED showroom with realistic tire shadow and glossy floor reflection.',
+    before: '/images/showcase/dealer-civic-cutout.webp',
+    after: '/images/showcase/dealer-civic-after.webp',
     beforeLabel: 'TRANSPARENT PNG',
-    afterLabel: 'STUDIO BACKDROP',
+    afterLabel: 'DEALERSHIP SHOWROOM',
     beforeCheckerboard: true,
     afterCheckerboard: false,
   },
@@ -91,7 +91,7 @@ export default function LandingShowcase() {
             beforeCheckerboard={current.beforeCheckerboard}
             afterCheckerboard={current.afterCheckerboard}
             alt={current.title}
-            aspectClass="aspect-[16/10]"
+            aspectClass={current.id.startsWith('car-') ? 'aspect-[4/3]' : 'aspect-[16/10]'}
           />
         </div>
         <div className="lg:col-span-4 space-y-4">

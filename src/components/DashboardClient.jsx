@@ -121,6 +121,26 @@ export default function DashboardClient({ initialUser, initialProjects }) {
           data-testid="dashboard-file-input"
         />
 
+        {/* Top TEAM SQUAREWORK Brand Intro */}
+        <div className="studio-panel p-5 sm:p-6 bg-white space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="section-label">TEAM SQUAREWORK · Serving the Automotive Industry Since 2015</p>
+            <span className="text-xs font-display font-bold text-accent">
+              “Better Images. Less Time. Lower Costs. Higher Profit Potential.”
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
+            <strong className="text-text-primary font-semibold">TEAM SQUAREWORK</strong> has been
+            serving the automotive industry since 2015, providing car image editing services and
+            working with multiple car dealerships. Building on that experience, we created{' '}
+            <strong className="text-text-primary font-semibold">TSW Auto AI</strong>—an AI-powered
+            platform designed to help dealerships save time, improve marketing, and unlock more
+            profit potential. With smarter AI car image editing, faster turnaround, and professional
+            visuals, TSW Auto AI helps automotive businesses showcase vehicles better, attract
+            attention, and create more opportunities for sales.
+          </p>
+        </div>
+
         {/* Top Header Row */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1">
@@ -424,22 +444,22 @@ export default function DashboardClient({ initialUser, initialProjects }) {
               key={showcaseType}
               beforeImage={
                 showcaseType === 'car'
-                  ? '/images/showcase/hero-porsche-before.webp'
+                  ? '/images/showcase/dealer-bmw-before.webp'
                   : '/images/showcase/bike-livewire-before.webp'
               }
               afterImage={
                 showcaseType === 'car'
-                  ? '/images/showcase/hero-porsche-after.webp'
+                  ? '/images/showcase/dealer-bmw-after.webp'
                   : '/images/showcase/bike-livewire-after.webp'
               }
               beforeLabel="ORIGINAL"
               afterLabel="TSW AUTO AI"
               caption={
                 showcaseType === 'car'
-                  ? 'Porsche 911 GT3 — Alpine Snow to Obsidian Showroom'
+                  ? 'BMW X1 SUV — Dealership Service Bay to Kia Lallier Vimont LED Showroom'
                   : 'Harley-Davidson LiveWire — Canyon Sunset Highway'
               }
-              aspectClass="aspect-[16/10]"
+              aspectClass={showcaseType === 'car' ? 'aspect-[4/3]' : 'aspect-[16/10]'}
             />
           </div>
         </section>

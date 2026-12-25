@@ -20,28 +20,28 @@ export const dynamic = 'force-dynamic';
 
 const CAR_TRANSFORMATIONS = [
   {
-    title: 'Rear 3/4 Coupe → Concrete Gallery',
-    model: 'Porsche Panamera Turbo',
-    before: '/images/showcase/car-panamera-before.webp',
-    after: '/images/showcase/car-panamera-after.webp',
-    beforeLabel: 'HIGHWAY',
-    afterLabel: 'CONCRETE GALLERY',
+    title: 'Service Bay → Kia Lallier Vimont Showroom',
+    model: 'BMW X1 xDrive SUV',
+    before: '/images/showcase/dealer-bmw-before.webp',
+    after: '/images/showcase/dealer-bmw-after.webp',
+    beforeLabel: 'SERVICE BAY',
+    afterLabel: 'KIA LALLIER VIMONT',
   },
   {
-    title: 'Performance Sedan → Pure White Studio',
-    model: 'BMW M5 Sedan',
-    before: '/images/showcase/car-bmw-before.webp',
-    after: '/images/showcase/car-bmw-after.webp',
-    beforeLabel: 'STREET',
-    afterLabel: 'WHITE STUDIO',
+    title: 'Service Bay → Lallier Honda Chambly Showroom',
+    model: 'Honda Civic Sport',
+    before: '/images/showcase/dealer-civic-before.webp',
+    after: '/images/showcase/dealer-civic-after.webp',
+    beforeLabel: 'SERVICE BAY',
+    afterLabel: 'HONDA CHAMBLY',
   },
   {
-    title: 'Compact SUV → Warm Showroom Loft',
-    model: 'Modern SUV',
-    before: '/images/showcase/car-suv-before.webp',
-    after: '/images/showcase/car-suv-after.webp',
-    beforeLabel: 'OUTDOOR',
-    afterLabel: 'WARM LOFT',
+    title: 'Service Bay → Honda Lallier Montreal Showroom',
+    model: 'Subaru WRX Performance',
+    before: '/images/showcase/dealer-wrx-before.webp',
+    after: '/images/showcase/dealer-wrx-after.webp',
+    beforeLabel: 'SERVICE BAY',
+    afterLabel: 'HONDA MONTREAL',
   },
 ];
 
@@ -78,7 +78,25 @@ export default async function HomePage() {
   return (
     <div className="bg-white text-text-primary">
       {/* 1. HERO SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-20 lg:pt-18 lg:pb-24">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-20 lg:pt-14 lg:pb-24">
+        {/* Top TEAM SQUAREWORK Story Banner */}
+        <div className="mb-10 rounded-2xl border border-gray-200 bg-bg-subtle p-6 sm:p-8 space-y-3">
+          <p className="section-label">TEAM SQUAREWORK · Serving the Automotive Industry Since 2015</p>
+          <p className="text-sm sm:text-base text-text-secondary leading-relaxed max-w-5xl">
+            <strong className="text-text-primary font-semibold">TEAM SQUAREWORK</strong> has been
+            serving the automotive industry since 2015, providing car image editing services and
+            working with multiple car dealerships. Building on that experience, we created{' '}
+            <strong className="text-text-primary font-semibold">TSW Auto AI</strong>—an AI-powered
+            platform designed to help dealerships save time, improve marketing, and unlock more
+            profit potential. With smarter AI car image editing, faster turnaround, and professional
+            visuals, TSW Auto AI helps automotive businesses showcase vehicles better, attract
+            attention, and create more opportunities for sales.
+          </p>
+          <p className="font-display font-bold text-base sm:text-lg text-text-primary pt-1">
+            “Better Images. Less Time. Lower Costs. Higher Profit Potential.”
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-5 space-y-6">
             <p className="section-label">TSW Auto AI · Remove. Replace. Transform.</p>
@@ -86,8 +104,8 @@ export default async function HomePage() {
               Transform Your Vehicle Photos with AI
             </h1>
             <p className="text-base text-text-secondary leading-relaxed max-w-md">
-              Remove distracting backgrounds from car and motorcycle photos in seconds, place every
-              vehicle into a clean commercial showroom, and download ready-to-publish listings.
+              Turn messy dealership service-bay or lot photos into grounded, branded LED showroom
+              visuals with realistic floor shadows and glossy reflections in seconds.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -114,13 +132,13 @@ export default async function HomePage() {
 
           <div className="lg:col-span-7">
             <BeforeAfterSlider
-              beforeImage="/images/showcase/hero-porsche-before.webp"
-              afterImage="/images/showcase/hero-porsche-after.webp"
+              beforeImage="/images/showcase/dealer-bmw-before.webp"
+              afterImage="/images/showcase/dealer-bmw-after.webp"
               beforeLabel="ORIGINAL"
               afterLabel="TSW AUTO AI"
-              caption="Porsche 911 GT3 — Alpine Snow to Obsidian Showroom"
-              alt="Porsche 911 GT3 before and after AI background replacement"
-              aspectClass="aspect-[16/10]"
+              caption="BMW X1 SUV — Service Bay to Kia Lallier Vimont LED Showroom"
+              alt="BMW X1 SUV before and after AI dealership showroom background replacement"
+              aspectClass="aspect-[4/3]"
               initialPosition={46}
               priority
             />
@@ -230,7 +248,7 @@ export default async function HomePage() {
                   beforeLabel={item.beforeLabel}
                   afterLabel={item.afterLabel}
                   alt={item.title}
-                  aspectClass="aspect-[16/10]"
+                  aspectClass="aspect-[4/3]"
                   initialPosition={44}
                 />
                 <div>

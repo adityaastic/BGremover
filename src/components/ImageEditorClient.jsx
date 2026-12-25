@@ -705,7 +705,7 @@ export default function ImageEditorClient({
                     />
                   ) : null}
 
-                  {/* Transparent Vehicle Cutout Layer */}
+                  {/* Transparent Vehicle Cutout Layer (with realistic showroom floor shadow preview when backdrop is active) */}
                   <div
                     onPointerDown={onVehiclePointerDown}
                     onPointerMove={onVehiclePointerMove}
@@ -722,7 +722,12 @@ export default function ImageEditorClient({
                       data-testid="editor-cutout-img"
                       className="max-w-full max-h-full object-contain pointer-events-none"
                       style={{
-                        transform: `translate(${transform.x * 100}%, ${transform.y * 100}%) scale(${transform.scale})`,
+                        transform: `translate(${transform.x * 100}%, ${
+                          (transform.y + (activeBgUrl ? (activePreset?.category === 'Dealership' ? 0.04 : 0.08) : 0)) * 100
+                        }%) scale(${activeBgUrl ? transform.scale * 0.88 : transform.scale})`,
+                        filter: activeBgUrl
+                          ? 'drop-shadow(0 18px 14px rgba(4, 7, 12, 0.58)) drop-shadow(0 6px 6px rgba(4, 7, 12, 0.45))'
+                          : 'none',
                       }}
                     />
                   </div>
