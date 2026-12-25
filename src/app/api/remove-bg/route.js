@@ -70,6 +70,8 @@ export async function POST(request) {
     const vehicleType = rawVehicleType === 'bike' ? 'bike' : 'car';
     const projectId = String(formData.get('projectId') || '').trim();
     const rawProjectName = String(formData.get('projectName') || '').trim().slice(0, 120);
+    const jobId = String(formData.get('jobId') || '').trim().slice(0, 64);
+    const mattingMode = String(formData.get('mattingMode') || 'auto').toLowerCase();
 
     if (!file || typeof file.arrayBuffer !== 'function') {
       return NextResponse.json({ error: 'Please upload a car or bike image.' }, { status: 400 });
@@ -100,8 +102,8 @@ export async function POST(request) {
       folder: 'autocut-originals',
     });
 
-    // 2. Run actual local AI background removal (ONNX neural inference on CPU)
-    const aiResult = await removeBackgroundLocal(inputBuffer);
+    // 2. Run actual three-layer local AI background removal (BiRefNet + Mask Quality Check + Adaptive Layer 2 Matting)
+    const aiResult = await removeBackgroundLocal(inputBuffer, { jobId, mattingMode });
 
     const baseName = path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'vehicle';
     const cutoutStored = await persistFileBuffer({
@@ -221,10 +223,14 @@ export async function POST(request) {
           foregroundRatio: aiResult.foregroundRatio,
           transparentRatio: aiResult.transparentRatio,
           edgeSoftRatio: aiResult.edgeSoftRatio,
+          confidenceScore: aiResult.maskQuality?.confidenceScore ?? 90,
           lowConfidence: Boolean(aiResult.lowConfidence),
           warning: aiResult.warning || '',
           usedContrastFusion: Boolean(aiResult.usedContrastFusion),
           usedHighResRefine: Boolean(aiResult.usedHighResRefine),
+          layer1: aiResult.layer1 || null,
+          layer2: aiResult.layer2 || null,
+          maskQuality: aiResult.maskQuality || null,
           width: aiResult.width,
           height: aiResult.height,
         },

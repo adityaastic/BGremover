@@ -4,9 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Brush,
   Eraser,
+  Hand,
   Undo2,
   Redo2,
   Eye,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
   X,
   Check,
   Loader2,
@@ -14,13 +18,15 @@ import {
 } from 'lucide-react';
 
 /**
- * Optional Manual Mask Correction Modal:
+ * Layer 3 — Interactive Manual Mask Correction Editor:
  * - Restore Subject brush (paints original pixels back onto cutout)
  * - Remove Background brush (erases alpha to transparent)
- * - Adjustable brush size
- * - Undo / Redo stack
- * - Original image preview overlay toggle
- * - Transparent checkerboard preview
+ * - Pan tool (+ Spacebar-drag & middle-mouse pan)
+ * - Zoom in / Zoom out / Mouse-wheel zoom (50% - 400%) & Fit Reset
+ * - Adjustable brush size + feathered/crisp brush hardness
+ * - Undo / Redo (20-step stack + Ctrl+Z / Ctrl+Y shortcuts)
+ * - Original image preview (Checkerboard / Ghost Overlay / Full Original)
+ * - Real-time mask updates & Save corrected transparent PNG
  */
 export default function MaskRefineModal({
   open,
@@ -30,36 +36,48 @@ export default function MaskRefineModal({
   projectId,
   onSaved,
 }) {
+  const viewportRef = useRef(null);
   const displayCanvasRef = useRef(null);
-  const workCanvasRef = useRef(null); // holds current RGBA cutout
-  const origCanvasRef = useRef(null); // holds aligned original image
+  const workCanvasRef = useRef(null);
+  const origCanvasRef = useRef(null);
   const historyRef = useRef([]);
   const historyIdxRef = useRef(-1);
   const drawingRef = useRef(false);
+  const panningRef = useRef(false);
+  const spaceHeldRef = useRef(false);
   const lastPtRef = useRef(null);
+  const panStartRef = useRef({ clientX: 0, clientY: 0, startX: 0, startY: 0 });
 
-  const [mode, setMode] = useState('restore'); // 'restore' | 'erase'
+  const [tool, setTool] = useState('restore'); // 'restore' | 'erase' | 'pan'
   const [brushSize, setBrushSize] = useState(36);
-  const [showOriginalOverlay, setShowOriginalOverlay] = useState(false);
+  const [softBrush, setSoftBrush] = useState(true);
+  const [previewMode, setPreviewMode] = useState('checker'); // 'checker' | 'ghost' | 'original'
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [loadingImages, setLoadingImages] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [dimensions, setDimensions] = useState({ w: 0, h: 0 });
 
   const syncHistoryFlags = () => {
     setCanUndo(historyIdxRef.current > 0);
     setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
   };
 
-  const renderDisplay = (overlayOrig = showOriginalOverlay) => {
+  const renderDisplay = (mode = previewMode) => {
     const disp = displayCanvasRef.current;
     const work = workCanvasRef.current;
     const orig = origCanvasRef.current;
     if (!disp || !work) return;
     const ctx = disp.getContext('2d');
     ctx.clearRect(0, 0, disp.width, disp.height);
-    if (overlayOrig && orig) {
+    if (mode === 'original' && orig) {
+      ctx.drawImage(orig, 0, 0, disp.width, disp.height);
+      return;
+    }
+    if (mode === 'ghost' && orig) {
       ctx.save();
       ctx.globalAlpha = 0.35;
       ctx.drawImage(orig, 0, 0, disp.width, disp.height);
@@ -81,29 +99,65 @@ export default function MaskRefineModal({
     syncHistoryFlags();
   };
 
+  const handleUndo = () => {
+    if (historyIdxRef.current <= 0) return;
+    historyIdxRef.current -= 1;
+    const snap = historyRef.current[historyIdxRef.current];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(previewMode);
+    syncHistoryFlags();
+  };
+
+  const handleRedo = () => {
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    historyIdxRef.current += 1;
+    const snap = historyRef.current[historyIdxRef.current];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(previewMode);
+    syncHistoryFlags();
+  };
+
+  const handleResetEdits = () => {
+    if (historyRef.current.length === 0) return;
+    historyIdxRef.current = 0;
+    const snap = historyRef.current[0];
+    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
+    renderDisplay(previewMode);
+    syncHistoryFlags();
+  };
+
+  const handleResetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
   useEffect(() => {
     if (!open || !originalUrl || !cutoutUrl) return;
     let cancelled = false;
     setLoadingImages(true);
     setError('');
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setPreviewMode('checker');
 
     const loadImg = (src) =>
       new Promise((resolve, reject) => {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error(`Could not load image for mask editor.`));
+        img.onerror = () => reject(new Error('Could not load image for mask editor.'));
         img.src = src;
       });
 
     Promise.all([loadImg(originalUrl), loadImg(cutoutUrl)])
       .then(([origImg, cutImg]) => {
         if (cancelled) return;
-        // Cap interactive editing canvas at 1600px longest side for instant brush responsiveness
-        const maxSide = 1600;
+        // Preserve high resolution up to 2400px while keeping instant interactive brush performance
+        const maxSide = 2400;
         const scale = Math.min(1, maxSide / Math.max(cutImg.naturalWidth, cutImg.naturalHeight));
         const w = Math.max(64, Math.round(cutImg.naturalWidth * scale));
         const h = Math.max(64, Math.round(cutImg.naturalHeight * scale));
+        setDimensions({ w, h });
 
         const work = document.createElement('canvas');
         work.width = w;
@@ -126,7 +180,7 @@ export default function MaskRefineModal({
         historyRef.current = [];
         historyIdxRef.current = -1;
         pushHistory();
-        renderDisplay(false);
+        renderDisplay('checker');
         setLoadingImages(false);
       })
       .catch((err) => {
@@ -144,10 +198,45 @@ export default function MaskRefineModal({
 
   useEffect(() => {
     if (!loadingImages && open) {
-      renderDisplay(showOriginalOverlay);
+      renderDisplay(previewMode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showOriginalOverlay]);
+  }, [previewMode]);
+
+  // Keyboard shortcuts: Ctrl+Z / Ctrl+Y / [ / ] / Space-to-pan
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e) => {
+      if (e.code === 'Space' && !e.repeat) {
+        spaceHeldRef.current = true;
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        e.preventDefault();
+        handleRedo();
+      } else if (e.key === '[') {
+        setBrushSize((s) => Math.max(6, s - 6));
+      } else if (e.key === ']') {
+        setBrushSize((s) => Math.min(140, s + 6));
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.code === 'Space') {
+        spaceHeldRef.current = false;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, previewMode]);
 
   if (!open) return null;
 
@@ -176,15 +265,23 @@ export default function MaskRefineModal({
       const cy = p0.y + (p1.y - p0.y) * t;
 
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.closePath();
-
-      if (mode === 'erase') {
+      if (tool === 'erase') {
         ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = 'rgba(0,0,0,1)';
+        if (softBrush) {
+          const grad = ctx.createRadialGradient(cx, cy, radius * 0.55, cx, cy, radius);
+          grad.addColorStop(0, 'rgba(0,0,0,1)');
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = 'rgba(0,0,0,1)';
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.closePath();
         ctx.clip();
         ctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(orig, 0, 0, work.width, work.height);
@@ -192,12 +289,26 @@ export default function MaskRefineModal({
       ctx.restore();
     }
 
-    renderDisplay(showOriginalOverlay);
+    renderDisplay(previewMode === 'original' ? 'checker' : previewMode);
   };
 
   const handlePointerDown = (e) => {
     if (loadingImages) return;
     e.preventDefault();
+    const shouldPan = tool === 'pan' || spaceHeldRef.current || e.button === 1;
+    if (shouldPan) {
+      panningRef.current = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      panStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        startX: pan.x,
+        startY: pan.y,
+      };
+      return;
+    }
+
+    if (previewMode === 'original') setPreviewMode('checker');
     drawingRef.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = getCanvasPoint(e);
@@ -206,6 +317,12 @@ export default function MaskRefineModal({
   };
 
   const handlePointerMove = (e) => {
+    if (panningRef.current) {
+      const dx = e.clientX - panStartRef.current.clientX;
+      const dy = e.clientY - panStartRef.current.clientY;
+      setPan({ x: panStartRef.current.startX + dx, y: panStartRef.current.startY + dy });
+      return;
+    }
     if (!drawingRef.current || !lastPtRef.current) return;
     const pt = getCanvasPoint(e);
     applyStroke(lastPtRef.current, pt);
@@ -213,37 +330,20 @@ export default function MaskRefineModal({
   };
 
   const handlePointerUp = () => {
+    if (panningRef.current) {
+      panningRef.current = false;
+      return;
+    }
     if (!drawingRef.current) return;
     drawingRef.current = false;
     lastPtRef.current = null;
     pushHistory();
   };
 
-  const handleUndo = () => {
-    if (historyIdxRef.current <= 0) return;
-    historyIdxRef.current -= 1;
-    const snap = historyRef.current[historyIdxRef.current];
-    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
-    renderDisplay(showOriginalOverlay);
-    syncHistoryFlags();
-  };
-
-  const handleRedo = () => {
-    if (historyIdxRef.current >= historyRef.current.length - 1) return;
-    historyIdxRef.current += 1;
-    const snap = historyRef.current[historyIdxRef.current];
-    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
-    renderDisplay(showOriginalOverlay);
-    syncHistoryFlags();
-  };
-
-  const handleReset = () => {
-    if (historyRef.current.length === 0) return;
-    historyIdxRef.current = 0;
-    const snap = historyRef.current[0];
-    workCanvasRef.current.getContext('2d').putImageData(snap, 0, 0);
-    renderDisplay(showOriginalOverlay);
-    syncHistoryFlags();
+  const handleWheel = (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+    setZoom((z) => Math.max(0.5, Math.min(4, Math.round((z + delta) * 100) / 100)));
   };
 
   const handleSave = async () => {
@@ -275,21 +375,21 @@ export default function MaskRefineModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Manual Mask Correction"
       data-testid="mask-refine-modal"
     >
-      <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="bg-white border border-gray-200 rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between gap-3">
+        <div className="px-5 py-3 border-b border-gray-200 flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-base text-text-primary">
-              Manual Mask Correction
+              Layer 3 — Manual Mask Correction
             </h2>
             <p className="text-xs text-text-secondary">
-              Paint to restore missed subject areas or erase remaining background fragments.
+              Paint to restore subject details or remove background · Scroll to zoom · Hold Space or pick Pan to drag.
             </p>
           </div>
           <button
@@ -304,30 +404,43 @@ export default function MaskRefineModal({
 
         {/* Toolbar */}
         <div className="px-5 py-2.5 border-b border-gray-200 bg-bg-subtle flex flex-wrap items-center justify-between gap-3">
+          {/* Drawing & Pan Tools */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setMode('restore')}
+              onClick={() => setTool('restore')}
               data-testid="mask-brush-restore"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
-                mode === 'restore'
+                tool === 'restore'
                   ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
                   : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
               }`}
             >
-              <Brush className="w-3.5 h-3.5" /> Restore Subject
+              <Brush className="w-3.5 h-3.5" /> Restore
             </button>
             <button
               type="button"
-              onClick={() => setMode('erase')}
+              onClick={() => setTool('erase')}
               data-testid="mask-brush-erase"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
-                mode === 'erase'
+                tool === 'erase'
                   ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
                   : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
               }`}
             >
-              <Eraser className="w-3.5 h-3.5" /> Remove Background
+              <Eraser className="w-3.5 h-3.5" /> Remove
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool('pan')}
+              data-testid="mask-tool-pan"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                tool === 'pan'
+                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                  : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5" /> Pan
             </button>
 
             <div className="flex items-center gap-2 pl-2 border-l border-gray-200">
@@ -337,34 +450,113 @@ export default function MaskRefineModal({
               <input
                 id="maskBrushSize"
                 type="range"
-                min={8}
-                max={120}
+                min={6}
+                max={140}
                 value={brushSize}
                 onChange={(e) => setBrushSize(Number(e.target.value))}
                 className="w-24 accent-[#0284C7]"
               />
               <span className="text-xs font-mono text-text-primary w-8">{brushSize}</span>
+              <button
+                type="button"
+                onClick={() => setSoftBrush((v) => !v)}
+                title="Toggle soft feathered edge vs hard brush"
+                className={`px-2 py-1 rounded text-[11px] font-medium border ${
+                  softBrush
+                    ? 'bg-accent-soft text-accent border-accent'
+                    : 'bg-white text-text-secondary border-gray-200'
+                }`}
+              >
+                {softBrush ? 'Soft' : 'Hard'}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowOriginalOverlay((v) => !v)}
-              data-testid="mask-toggle-original"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${
-                showOriginalOverlay
-                  ? 'bg-accent-soft text-accent border-accent'
-                  : 'bg-white text-text-secondary border-gray-200'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" /> Original Ghost
-            </button>
+          {/* Preview Modes + Zoom + Undo/Redo */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Preview Switcher */}
+            <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setPreviewMode('checker')}
+                className={`px-2 py-1 rounded text-[11px] font-medium ${
+                  previewMode === 'checker'
+                    ? 'bg-[#0B0D12] text-white'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Cutout
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode((m) => (m === 'ghost' ? 'checker' : 'ghost'))}
+                data-testid="mask-toggle-original"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium ${
+                  previewMode === 'ghost'
+                    ? 'bg-accent text-white'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Eye className="w-3 h-3" /> Ghost
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode((m) => (m === 'original' ? 'checker' : 'original'))}
+                data-testid="mask-preview-original"
+                className={`px-2 py-1 rounded text-[11px] font-medium ${
+                  previewMode === 'original'
+                    ? 'bg-accent text-white'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Original
+              </button>
+            </div>
+
+            {/* Zoom Controls */}
+            <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white px-1 py-0.5">
+              <button
+                type="button"
+                aria-label="Mask zoom out"
+                data-testid="mask-zoom-out"
+                onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                className="p-1 text-text-secondary hover:text-text-primary"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span
+                className="px-1.5 text-[11px] font-mono text-text-primary min-w-[42px] text-center"
+                data-testid="mask-zoom-label"
+              >
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Mask zoom in"
+                data-testid="mask-zoom-in"
+                onClick={() => setZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}
+                className="p-1 text-text-secondary hover:text-text-primary"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Reset zoom and pan"
+                data-testid="mask-reset-view"
+                onClick={handleResetView}
+                title="Fit view (100%)"
+                className="p-1 text-text-secondary hover:text-text-primary border-l border-gray-200 ml-0.5 pl-1.5"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* History Controls */}
             <button
               type="button"
               disabled={!canUndo}
               onClick={handleUndo}
-              title="Undo"
+              title="Undo (Ctrl+Z)"
               data-testid="mask-undo-btn"
               className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-primary disabled:opacity-35"
             >
@@ -374,7 +566,7 @@ export default function MaskRefineModal({
               type="button"
               disabled={!canRedo}
               onClick={handleRedo}
-              title="Redo"
+              title="Redo (Ctrl+Y)"
               data-testid="mask-redo-btn"
               className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-primary disabled:opacity-35"
             >
@@ -382,8 +574,8 @@ export default function MaskRefineModal({
             </button>
             <button
               type="button"
-              onClick={handleReset}
-              title="Reset edits"
+              onClick={handleResetEdits}
+              title="Reset brush edits"
               className="p-1.5 rounded-lg border border-gray-200 bg-white text-text-secondary hover:text-text-primary"
             >
               <RotateCcw className="w-4 h-4" />
@@ -391,17 +583,27 @@ export default function MaskRefineModal({
           </div>
         </div>
 
-        {/* Interactive Canvas */}
-        <div className="flex-1 overflow-auto p-4 bg-[#EEF0F4] flex items-center justify-center min-h-[340px]">
+        {/* Zoomable & Pannable Interactive Canvas Viewport */}
+        <div
+          ref={viewportRef}
+          onWheel={handleWheel}
+          className="flex-1 overflow-hidden p-4 bg-[#E5E8EE] flex items-center justify-center min-h-[380px] relative select-none"
+        >
           {error ? (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs z-20">
               {error}
             </div>
           ) : null}
 
-          <div className="relative max-w-full max-h-[60vh] rounded-xl overflow-hidden border border-gray-300 checkerboard shadow-sm">
+          <div
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: 'center center',
+            }}
+            className="relative rounded-xl overflow-hidden border border-gray-300 checkerboard shadow-md transition-transform duration-75"
+          >
             {loadingImages ? (
-              <div className="w-[520px] max-w-full h-[320px] flex items-center justify-center gap-2 text-xs text-text-secondary">
+              <div className="w-[520px] max-w-full h-[340px] flex items-center justify-center gap-2 text-xs text-text-secondary">
                 <Loader2 className="w-5 h-5 animate-spin text-accent" /> Loading cutout canvas...
               </div>
             ) : null}
@@ -412,28 +614,34 @@ export default function MaskRefineModal({
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               data-testid="mask-refine-canvas"
-              className={`block max-w-full max-h-[60vh] w-auto h-auto touch-none cursor-crosshair ${
-                loadingImages ? 'hidden' : ''
-              }`}
+              className={`block max-w-[78vw] max-h-[60vh] w-auto h-auto touch-none ${
+                tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+              } ${loadingImages ? 'hidden' : ''}`}
             />
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-gray-200 bg-white flex items-center justify-end gap-2.5">
-          <button type="button" onClick={onClose} className="btn-outline !py-2 text-xs">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={loadingImages || saving}
-            onClick={handleSave}
-            data-testid="mask-save-btn"
-            className="btn-primary !py-2 text-xs"
-          >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-            {saving ? 'Saving Refined Cutout...' : 'Apply Refined Mask'}
-          </button>
+        <div className="px-5 py-3 border-t border-gray-200 bg-white flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-[11px] font-mono text-text-muted">
+            {dimensions.w > 0 ? `${dimensions.w}×${dimensions.h}px PNG` : 'Preparing canvas...'} ·
+            Zoom {Math.round(zoom * 100)}%
+          </p>
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={onClose} className="btn-outline !py-2 text-xs">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={loadingImages || saving}
+              onClick={handleSave}
+              data-testid="mask-save-btn"
+              className="btn-primary !py-2 text-xs"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+              {saving ? 'Saving Transparent PNG...' : 'Save Corrected PNG'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

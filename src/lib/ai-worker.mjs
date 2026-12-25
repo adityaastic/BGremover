@@ -4,8 +4,10 @@ import { parentPort, workerData } from 'worker_threads';
 import sharp from 'sharp';
 import {
   analyzeImageContrast,
+  assessMaskQualityAndMattingNeed,
   removeSmallFragments,
-  guidedFilterEdgeMatting,
+  refineHardEdgeMask,
+  trimapColorAlphaMatting,
   decontaminateEdges,
   validateForegroundMask,
 } from './mask-refiner.js';
@@ -26,7 +28,6 @@ async function detectHardwareBackend() {
     if (REQUESTED_DEVICE === 'cuda' && supported.includes('cuda')) return 'cuda';
     if (REQUESTED_DEVICE === 'dml' && supported.includes('dml')) return 'dml';
     if (REQUESTED_DEVICE === 'auto') {
-      // Automatically use NVIDIA CUDA on Linux GPU servers; default to lean CPU on desktop/VPS without discrete GPU
       if (process.platform === 'linux' && supported.includes('cuda') && process.env.CUDA_VISIBLE_DEVICES !== '') {
         return 'cuda';
       }
@@ -50,7 +51,6 @@ async function getEngine() {
   const sessionOptions = {
     intraOpNumThreads: threads,
     interOpNumThreads: 1,
-    // Prevents ONNX Runtime CPU arena from retaining multi-GB peak buffers between requests
     enableCpuMemArena: false,
   };
 
@@ -64,7 +64,6 @@ async function getEngine() {
   try {
     model = await AutoModel.from_pretrained(MODEL_ID, modelOpts);
   } catch (err) {
-    // Graceful CPU fallback if GPU provider initialization fails
     if (detectedHardware !== 'cpu') {
       detectedHardware = 'cpu';
       model = await AutoModel.from_pretrained(MODEL_ID, {
@@ -134,7 +133,7 @@ async function runSingleNeuralPass(engine, rgbData, width, height) {
   }
 
   const resized = await new RawImage(u8, mw, mh, 1).resize(width, height);
-  return resized.data; // 1-channel Uint8ClampedArray(width * height)
+  return resized.data;
 }
 
 function findForegroundBoundingBox(alpha, width, height) {
@@ -158,24 +157,32 @@ function findForegroundBoundingBox(alpha, width, height) {
   return { minX, minY, maxX, maxY };
 }
 
-/**
- * Full 10-Stage Local AI Background Removal Pipeline:
- * 1. Validate & decode image
- * 2. Correct EXIF orientation
- * 3. Preserve original full resolution (up to 4096px)
- * 4. Analyze scene contrast (white-on-white / dark-on-dark detection)
- * 5. Global semantic neural segmentation (+ optional low-contrast normalized fusion pass)
- * 6. High-res focused subject crop refinement pass for large (>1800px) images
- * 7. Connected-component fragment cleanup (keeps mirrors/antennas/spokes intact)
- * 8. Full-resolution Fast Guided Filter edge matting
- * 9. Foreground color decontamination (removes white/black halos, keeps interior colors exact)
- * 10. Clean transparent PNG encoding & mask confidence validation
- */
-async function processImagePipeline(inputBuffer) {
-  const startedAt = Date.now();
-  const engine = await getEngine();
+async function encodeGrayscaleMaskPng(alpha, width, height) {
+  const rgb = Buffer.allocUnsafe(width * height * 3);
+  for (let i = 0; i < alpha.length; i++) {
+    const v = alpha[i];
+    rgb[i * 3] = v;
+    rgb[i * 3 + 1] = v;
+    rgb[i * 3 + 2] = v;
+  }
+  return sharp(rgb, { raw: { width, height, channels: 3 } }).png({ compressionLevel: 6 }).toBuffer();
+}
 
-  // Stages 1-3: Validate, EXIF rotate, preserve high resolution (up to 4096px)
+/**
+ * Complete Three-Layer Background Removal Pipeline:
+ * 1. Image Validation & EXIF Normalization (preserves original dimensions up to 4096px)
+ * 2. Layer 1 — AI Segmentation (BiRefNet_lite ONNX + adaptive low-contrast fusion + high-res crop pass)
+ * 3. Mask Quality Check & Adaptive Edge Complexity Classifier
+ * 4. Layer 2 — Adaptive Edge Refinement OR Optional 3-Channel RGB Trimap Alpha Matting + Anti-Halo Decontamination
+ * 5. Transparent PNG Export & Final Validation (Layer 3 Manual Mask Correction available in Studio Editor)
+ */
+async function processImagePipeline(inputBuffer, options = {}, onProgress = () => {}) {
+  const startedAt = Date.now();
+  const requestedMattingMode = String(options.mattingMode || 'auto').toLowerCase(); // 'auto' | 'hard-edge' | 'alpha-matting'
+  const returnDebugMasks = Boolean(options.returnDebugMasks);
+
+  onProgress('validating', 8, 'Validating image and normalizing EXIF orientation');
+
   const meta = await sharp(inputBuffer).metadata();
   if (!meta.width || !meta.height) {
     throw new Error('Unable to read image dimensions. File may be corrupted.');
@@ -191,16 +198,23 @@ async function processImagePipeline(inputBuffer) {
 
   const { data: rgbData, info } = normalized;
   const { width, height } = info;
-
-  // Stage 4: Scene contrast profiling
   const contrast = analyzeImageContrast(rgbData, width, height);
 
-  // Stage 5: Primary global semantic pass (preserves white-on-white / dark-on-dark whole subject)
-  let alpha = await runSingleNeuralPass(engine, rgbData, width, height);
+  onProgress('loading-model', 16, 'Preparing local BiRefNet AI model session');
+  const engine = await getEngine();
+
+  // ==================== LAYER 1: AI SEGMENTATION ====================
+  onProgress('layer1-segmentation', 26, 'Layer 1: Running local BiRefNet semantic segmentation');
+  const layer1Start = Date.now();
+  let rawAlpha = await runSingleNeuralPass(engine, rgbData, width, height);
   let usedContrastFusion = false;
 
-  // Adaptive dual-pass fusion ONLY for extreme low-contrast white-on-white or dark-on-dark scenes
   if (contrast.isWhiteOnWhite || contrast.isDarkOnDark) {
+    onProgress(
+      'layer1-contrast-fusion',
+      46,
+      `Layer 1: Detected ${contrast.isWhiteOnWhite ? 'white-on-white' : 'dark-on-dark'} scene — running adaptive contrast fusion`
+    );
     try {
       const enhancedRgb = await sharp(rgbData, { raw: { width, height, channels: 3 } })
         .normalize({ lower: 2, upper: 98 })
@@ -208,29 +222,26 @@ async function processImagePipeline(inputBuffer) {
         .raw()
         .toBuffer();
       const alphaEnhanced = await runSingleNeuralPass(engine, enhancedRgb, width, height);
-      const fused = new Uint8ClampedArray(alpha.length);
-      for (let i = 0; i < alpha.length; i++) {
-        // Conservative semantic fusion: favors higher recall on faint white-on-white edges while guarding against noise
-        const primary = alpha[i];
-        const boosted = alphaEnhanced[i];
-        fused[i] = Math.round(primary * 0.65 + boosted * 0.35);
+      const fused = new Uint8ClampedArray(rawAlpha.length);
+      for (let i = 0; i < rawAlpha.length; i++) {
+        fused[i] = Math.round(rawAlpha[i] * 0.65 + alphaEnhanced[i] * 0.35);
       }
-      alpha = fused;
+      rawAlpha = fused;
       usedContrastFusion = true;
     } catch {
-      // Continue safely with primary mask
+      // Fall back cleanly to primary semantic mask
     }
   }
 
-  // Stage 6: High-resolution focused crop refinement for large photos (> 1800px) where subject is < 72% of frame
   let usedHighResRefine = false;
   if (Math.max(width, height) > 1800) {
-    const bbox = findForegroundBoundingBox(alpha, width, height);
+    const bbox = findForegroundBoundingBox(rawAlpha, width, height);
     if (bbox) {
       const bw = bbox.maxX - bbox.minX;
       const bh = bbox.maxY - bbox.minY;
       const areaFrac = (bw * bh) / (width * height);
       if (areaFrac > 0.05 && areaFrac < 0.72 && bw > 200 && bh > 200) {
+        onProgress('layer1-highres', 58, 'Layer 1: High-resolution focused subject crop refinement');
         const padX = Math.round(bw * 0.1);
         const padY = Math.round(bh * 0.1);
         const left = Math.max(0, bbox.minX - padX);
@@ -244,8 +255,8 @@ async function processImagePipeline(inputBuffer) {
           .toBuffer();
         const cropAlpha = await runSingleNeuralPass(engine, cropRgb, cropW, cropH);
 
-        // Feather-blend high-res focused crop mask into global mask inside the padded subject box
         const feather = Math.max(12, Math.round(Math.min(cropW, cropH) * 0.04));
+        const merged = new Uint8ClampedArray(rawAlpha);
         for (let cy = 0; cy < cropH; cy++) {
           const gy = top + cy;
           const wy = Math.min(1, Math.min(cy, cropH - 1 - cy) / feather);
@@ -255,39 +266,88 @@ async function processImagePipeline(inputBuffer) {
             const w = wx * wy * 0.75;
             const gIdx = gy * width + gx;
             const cVal = cropAlpha[cy * cropW + cx];
-            alpha[gIdx] = Math.round(alpha[gIdx] * (1 - w) + cVal * w);
+            merged[gIdx] = Math.round(merged[gIdx] * (1 - w) + cVal * w);
           }
         }
+        rawAlpha = merged;
         usedHighResRefine = true;
       }
     }
   }
+  const layer1Ms = Date.now() - layer1Start;
 
-  // Stage 7: Connected-component stray fragment cleanup
-  alpha = removeSmallFragments(alpha, width, height);
+  // ==================== MASK QUALITY CHECK ====================
+  onProgress('mask-quality-check', 68, 'Analyzing mask quality and edge complexity');
+  const preQuality = assessMaskQualityAndMattingNeed(rawAlpha, width, height, { contrast });
 
-  // Stage 8: Full-resolution edge-aware Fast Guided Filter matting
-  const guideRadius = Math.max(4, Math.min(10, Math.round(Math.max(width, height) / 260)));
-  alpha = guidedFilterEdgeMatting(rgbData, alpha, width, height, {
-    radius: guideRadius,
-    eps: contrast.isLowContrast ? 0.004 : 0.002,
-  });
+  // ==================== LAYER 2: ADAPTIVE EDGE REFINEMENT / ALPHA MATTING ====================
+  const layer2Start = Date.now();
+  const cleanedAlpha = removeSmallFragments(rawAlpha, width, height);
 
-  // Stage 9: Foreground color decontamination (removes white/black background halos)
-  const rgba = decontaminateEdges(rgbData, alpha, width, height, 5);
+  let selectedLayer2Mode = preQuality.recommendedMode;
+  let routingReason = preQuality.routingReason;
+  if (requestedMattingMode === 'hard-edge') {
+    selectedLayer2Mode = 'hard-edge-refinement';
+    routingReason = 'Manual override: hard-edge segmentation refinement workflow.';
+  } else if (requestedMattingMode === 'alpha-matting') {
+    selectedLayer2Mode = 'alpha-matting';
+    routingReason = 'Manual override: 3-channel RGB trimap alpha matting workflow.';
+  }
 
-  // Stage 10: Clean transparent PNG encoding & output validation
+  let refinedAlpha;
+  let unknownBandRatio = 0;
+  let alphaMattingApplied = false;
+
+  if (selectedLayer2Mode === 'alpha-matting') {
+    onProgress('layer2-alpha-matting', 78, 'Layer 2: Applying 3-channel RGB trimap alpha matting');
+    const matteRadius = Math.max(4, Math.min(9, Math.round(Math.max(width, height) / 260)));
+    const matteRes = trimapColorAlphaMatting(rgbData, cleanedAlpha, width, height, {
+      radius: matteRadius,
+      eps: contrast.isLowContrast ? 0.0035 : 0.0018,
+    });
+    refinedAlpha = matteRes.alpha;
+    unknownBandRatio = matteRes.unknownBandRatio;
+    alphaMattingApplied = true;
+  } else {
+    onProgress('layer2-edge-refinement', 78, 'Layer 2: Applying crisp hard-edge vehicle boundary refinement');
+    const edgeRadius = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 550)));
+    const edgeRes = refineHardEdgeMask(rgbData, cleanedAlpha, width, height, {
+      radius: edgeRadius,
+      eps: 0.0015,
+    });
+    refinedAlpha = edgeRes.alpha;
+    unknownBandRatio = edgeRes.unknownBandRatio;
+    alphaMattingApplied = false;
+  }
+
+  onProgress('layer2-decontamination', 88, 'Layer 2: Removing edge halos and background color spill');
+  const rgba = decontaminateEdges(rgbData, refinedAlpha, width, height, alphaMattingApplied ? 6 : 4);
+  const layer2Ms = Date.now() - layer2Start;
+
+  // ==================== TRANSPARENT PNG EXPORT & VALIDATION ====================
+  onProgress('encoding-png', 94, 'Encoding full-resolution transparent PNG');
   const pngBuffer = await sharp(rgba, {
     raw: { width, height, channels: 4 },
   })
     .png({ compressionLevel: 6, adaptiveFiltering: true })
     .toBuffer();
 
-  const validation = validateForegroundMask(alpha, width, height);
+  const validation = validateForegroundMask(refinedAlpha, width, height);
   const processingMs = Date.now() - startedAt;
+
+  let rawMaskPngBuffer = null;
+  let refinedMaskPngBuffer = null;
+  if (returnDebugMasks) {
+    rawMaskPngBuffer = await encodeGrayscaleMaskPng(rawAlpha, width, height);
+    refinedMaskPngBuffer = await encodeGrayscaleMaskPng(refinedAlpha, width, height);
+  }
+
+  onProgress('complete', 100, 'Background removal complete');
 
   return {
     pngBuffer,
+    rawMaskPngBuffer,
+    refinedMaskPngBuffer,
     width,
     height,
     processingMs,
@@ -297,13 +357,38 @@ async function processImagePipeline(inputBuffer) {
     contrastProfile: contrast,
     usedContrastFusion,
     usedHighResRefine,
+    layer1: {
+      modelId: MODEL_ID,
+      dtype: MODEL_DTYPE,
+      durationMs: layer1Ms,
+      usedContrastFusion,
+      usedHighResRefine,
+    },
+    layer2: {
+      mode: selectedLayer2Mode,
+      alphaMattingApplied,
+      routingReason,
+      unknownBandRatio,
+      antiHaloApplied: true,
+      durationMs: layer2Ms,
+    },
+    maskQuality: {
+      confidenceScore: validation.confidenceScore,
+      foregroundRatio: validation.foregroundRatio,
+      transparentRatio: validation.transparentRatio,
+      edgeSoftRatio: validation.edgeSoftRatio,
+      interiorTranslucencyRatio: validation.interiorTranslucencyRatio,
+      perimeterComplexity: validation.perimeterComplexity,
+      lowConfidence: validation.lowConfidence,
+      warning: validation.warning,
+    },
     ...validation,
   };
 }
 
 if (parentPort) {
   parentPort.on('message', async (msg) => {
-    const { id, type, buffer } = msg || {};
+    const { id, type, buffer, options } = msg || {};
     if (type === 'warmup') {
       try {
         await getEngine();
@@ -317,24 +402,49 @@ if (parentPort) {
     if (type === 'remove-bg') {
       try {
         const inputBuf = Buffer.from(buffer);
-        const result = await processImagePipeline(inputBuf);
-        const ab = result.pngBuffer.buffer.slice(
-          result.pngBuffer.byteOffset,
-          result.pngBuffer.byteOffset + result.pngBuffer.byteLength
-        );
+        const result = await processImagePipeline(inputBuf, options || {}, (stage, percent, detail) => {
+          parentPort.postMessage({
+            id,
+            type: 'progress',
+            stage,
+            percent,
+            detail,
+          });
+        });
+
+        const transfers = [];
+        const toAb = (buf) => {
+          if (!buf) return null;
+          const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+          transfers.push(ab);
+          return ab;
+        };
+
+        const pngAb = toAb(result.pngBuffer);
+        const rawMaskAb = toAb(result.rawMaskPngBuffer);
+        const refinedMaskAb = toAb(result.refinedMaskPngBuffer);
+
         parentPort.postMessage(
           {
             id,
+            type: 'result',
             ok: true,
             result: {
               ...result,
-              pngBuffer: ab,
+              pngBuffer: pngAb,
+              rawMaskPngBuffer: rawMaskAb,
+              refinedMaskPngBuffer: refinedMaskAb,
             },
           },
-          [ab]
+          transfers
         );
       } catch (err) {
-        parentPort.postMessage({ id, ok: false, error: err.message || 'AI inference failed.' });
+        parentPort.postMessage({
+          id,
+          type: 'result',
+          ok: false,
+          error: err.message || 'AI inference failed.',
+        });
       }
     }
   });

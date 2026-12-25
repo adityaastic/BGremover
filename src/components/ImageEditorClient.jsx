@@ -58,6 +58,8 @@ export default function ImageEditorClient({
   const [dragActive, setDragActive] = useState(false);
 
   const [processing, setProcessing] = useState(false);
+  const [progressInfo, setProgressInfo] = useState({ percent: 0, detail: '' });
+  const [aiMeta, setAiMeta] = useState(null);
   const [uploadingBg, setUploadingBg] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState('');
@@ -75,14 +77,40 @@ export default function ImageEditorClient({
   const isFreeLockedHd =
     !isUnlimited && (project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0);
 
-  // 1. Upload & run real local AI background removal
+  // 1. Upload & run real three-layer local AI background removal with live worker progress
   const processVehicleFile = async (file) => {
     if (!file) return;
+    const jobId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
     setProcessing(true);
+    setProgressInfo({ percent: 6, detail: 'Uploading & validating image...' });
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const pr = await fetch(`/api/remove-bg/progress?jobId=${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+        });
+        if (!pr.ok) return;
+        const pdata = await pr.json();
+        if (pdata?.progress) {
+          setProgressInfo({
+            percent: Number(pdata.progress.percent || 10),
+            detail: pdata.progress.detail || 'Running three-layer AI pipeline...',
+          });
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 350);
+
     try {
       const fd = new FormData();
       fd.append('image', file);
       fd.append('vehicleType', vehicleType);
+      fd.append('jobId', jobId);
       if (project?.id) fd.append('projectId', project.id);
       if (projectName && projectName !== 'Untitled Vehicle') {
         fd.append('projectName', projectName);
@@ -100,13 +128,21 @@ export default function ImageEditorClient({
       setTransform(data.project.transform || { x: 0, y: 0, scale: 0.85 });
       setCompareMode(false);
       setZoom(1);
-      setAiWarning(data.ai?.lowConfidence ? data.ai.warning || 'Some edges had low confidence — optional Refine Mask is available.' : '');
+      setAiMeta(data.ai || null);
+      setAiWarning(
+        data.ai?.lowConfidence
+          ? data.ai.warning || 'Some edges had low confidence — optional Refine Mask is available.'
+          : ''
+      );
 
       if (data.usage) setUsage(data.usage);
 
+      const l2Label = data.ai?.layer2?.alphaMattingApplied
+        ? 'RGB Alpha Matting'
+        : 'Hard-Edge Refinement';
       toast({
         title: 'Background removed with local AI',
-        description: `Completed in ${(data.ai.processingMs / 1000).toFixed(1)}s (${data.ai.width}×${data.ai.height})`,
+        description: `${l2Label} · ${(data.ai.processingMs / 1000).toFixed(1)}s (${data.ai.width}×${data.ai.height})`,
       });
 
       if (!initialProject?.id && data.project?.id) {
@@ -115,7 +151,9 @@ export default function ImageEditorClient({
     } catch (err) {
       toast({ title: 'Processing error', description: err.message, variant: 'error' });
     } finally {
+      clearInterval(pollTimer);
       setProcessing(false);
+      setProgressInfo({ percent: 0, detail: '' });
     }
   };
 
@@ -588,14 +626,26 @@ export default function ImageEditorClient({
                 </div>
                 <div className="space-y-1">
                   <h2 className="font-display font-semibold text-lg text-text-primary">
-                    {processing ? 'Removing background locally...' : 'Drop a Car or Bike Photo'}
+                    {processing
+                      ? `Three-Layer AI Pipeline (${progressInfo.percent || 10}%)`
+                      : 'Drop a Car or Bike Photo'}
                   </h2>
                   <p className="text-xs text-text-secondary">
                     {processing
-                      ? 'Running local neural segmentation to generate a crisp transparent PNG.'
+                      ? progressInfo.detail || 'Running local BiRefNet segmentation and adaptive edge refinement.'
                       : 'JPG, PNG, or WEBP up to 25 MB. Click or drag and drop to start.'}
                   </p>
                 </div>
+                {processing ? (
+                  <div className="max-w-xs mx-auto pt-1">
+                    <div className="h-2 rounded-full bg-gray-200 overflow-hidden">
+                      <div
+                        className="h-full bg-accent transition-all duration-300"
+                        style={{ width: `${Math.max(6, Math.min(100, progressInfo.percent || 8))}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 {!processing ? (
                   <button
                     type="button"
@@ -691,9 +741,20 @@ export default function ImageEditorClient({
 
                 {/* Processing overlay */}
                 {processing ? (
-                  <div className="absolute inset-0 bg-white/85 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-2">
+                  <div className="absolute inset-0 bg-white/88 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-3 px-6">
                     <Loader2 className="w-7 h-7 text-accent animate-spin" />
-                    <p className="text-xs font-mono text-text-primary">Running Local AI Model...</p>
+                    <p className="text-xs font-semibold text-text-primary text-center">
+                      {progressInfo.detail || 'Running Three-Layer Local AI Pipeline...'}
+                    </p>
+                    <div className="w-56 h-2 rounded-full bg-gray-200 overflow-hidden">
+                      <div
+                        className="h-full bg-accent transition-all duration-300"
+                        style={{ width: `${Math.max(6, Math.min(100, progressInfo.percent || 10))}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono text-text-muted">
+                      {progressInfo.percent || 10}%
+                    </span>
                   </div>
                 ) : null}
               </div>
@@ -702,7 +763,11 @@ export default function ImageEditorClient({
 
           {hasImage ? (
             <p className="text-center text-[11px] font-mono text-text-muted">
-              Drag vehicle to reposition · {project.width}×{project.height}px · Engine: {project.modelUsed || 'Local ONNX'}
+              Drag vehicle to reposition · {project.width}×{project.height}px · L1:{' '}
+              {project.modelUsed || 'BiRefNet_lite'}
+              {aiMeta?.layer2?.mode
+                ? ` · L2: ${aiMeta.layer2.alphaMattingApplied ? 'RGB Trimap Matting' : 'Hard-Edge Refinement'}`
+                : ''}
             </p>
           ) : null}
         </section>

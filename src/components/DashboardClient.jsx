@@ -26,6 +26,7 @@ export default function DashboardClient({ initialUser, initialProjects }) {
   const [projects] = useState(initialProjects || []);
   const [selectedVehicle, setSelectedVehicle] = useState('car');
   const [uploading, setUploading] = useState(false);
+  const [progressInfo, setProgressInfo] = useState({ percent: 0, detail: '' });
   const [dragActive, setDragActive] = useState(false);
   const [showcaseType, setShowcaseType] = useState('car');
 
@@ -37,11 +38,37 @@ export default function DashboardClient({ initialUser, initialProjects }) {
   const processFile = async (file, vehicleOverride) => {
     if (!file) return;
     const vType = vehicleOverride || selectedVehicle;
+    const jobId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
     setUploading(true);
+    setProgressInfo({ percent: 6, detail: 'Uploading & validating image...' });
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const pr = await fetch(`/api/remove-bg/progress?jobId=${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+        });
+        if (!pr.ok) return;
+        const pdata = await pr.json();
+        if (pdata?.progress) {
+          setProgressInfo({
+            percent: Number(pdata.progress.percent || 10),
+            detail: pdata.progress.detail || 'Processing locally...',
+          });
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 350);
+
     try {
       const fd = new FormData();
       fd.append('image', file);
       fd.append('vehicleType', vType);
+      fd.append('jobId', jobId);
 
       const res = await fetch('/api/remove-bg', { method: 'POST', body: fd });
       const data = await res.json();
@@ -51,15 +78,20 @@ export default function DashboardClient({ initialUser, initialProjects }) {
         setUser((prev) => ({ ...prev, usage: data.usage }));
       }
 
+      const l2Label = data.ai?.layer2?.alphaMattingApplied
+        ? 'RGB Alpha Matting'
+        : 'Hard-Edge Refinement';
       toast({
         title: 'Background removed',
-        description: `Processed locally in ${(data.ai.processingMs / 1000).toFixed(1)}s`,
+        description: `${l2Label} completed in ${(data.ai.processingMs / 1000).toFixed(1)}s`,
       });
       router.push(`/editor/${data.project.id}`);
     } catch (err) {
       toast({ title: 'Processing failed', description: err.message, variant: 'error' });
     } finally {
+      clearInterval(pollTimer);
       setUploading(false);
+      setProgressInfo({ percent: 0, detail: '' });
     }
   };
 
@@ -184,14 +216,24 @@ export default function DashboardClient({ initialUser, initialProjects }) {
               </div>
               <p className="font-display font-semibold text-base text-text-primary">
                 {uploading
-                  ? 'Processing vehicle with local AI...'
+                  ? `Three-Layer Local AI Processing (${progressInfo.percent || 10}%)`
                   : `Drop a ${selectedVehicle === 'bike' ? 'motorcycle' : 'car'} photo here, or click to browse`}
               </p>
               <p className="text-xs text-text-secondary mt-1">
                 {uploading
-                  ? 'Isolating vehicle edges into a transparent PNG and opening the Studio Editor.'
+                  ? progressInfo.detail || 'Isolating vehicle edges into a transparent PNG...'
                   : 'Background is removed automatically — then replace with any studio or custom backdrop.'}
               </p>
+              {uploading ? (
+                <div className="max-w-md mx-auto mt-4">
+                  <div className="h-2 rounded-full bg-gray-200 overflow-hidden">
+                    <div
+                      className="h-full bg-accent transition-all duration-300"
+                      style={{ width: `${Math.max(6, Math.min(100, progressInfo.percent || 8))}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
 

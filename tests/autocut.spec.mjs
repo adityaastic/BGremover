@@ -127,13 +127,19 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     await page.getByTestId('bg-preset-white-cyclorama').click();
     await expect(page.getByTestId('editor-active-bg-label')).toContainText('Pure White Studio');
 
-    // Test optional Manual Mask Correction modal (Restore / Erase / Undo / Redo / Save)
+    // Test Layer 3 Manual Mask Correction modal (Restore / Remove / Zoom / Pan / Original Preview / Undo / Redo / Save)
     await page.getByTestId('editor-refine-mask-btn').click();
     await expect(page.getByTestId('mask-refine-modal')).toBeVisible();
     const maskCanvas = page.getByTestId('mask-refine-canvas');
     await expect(maskCanvas).toBeVisible({ timeout: 20000 });
-    await page.getByTestId('mask-brush-erase').click();
+    await page.getByTestId('mask-zoom-in').click();
+    await expect(page.getByTestId('mask-zoom-label')).toContainText('125%');
+    await page.getByTestId('mask-tool-pan').click();
+    await page.getByTestId('mask-reset-view').click();
+    await expect(page.getByTestId('mask-zoom-label')).toContainText('100%');
+    await page.getByTestId('mask-preview-original').click();
     await page.getByTestId('mask-toggle-original').click();
+    await page.getByTestId('mask-brush-erase').click();
     const box = await maskCanvas.boundingBox();
     if (box) {
       await page.mouse.move(box.x + 20, box.y + 20);

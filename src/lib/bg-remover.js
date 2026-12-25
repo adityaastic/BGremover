@@ -17,8 +17,9 @@ export const AI_MODEL_CACHE_DIR = path.resolve(
 
 const AI_TIMEOUT_MS = Number(process.env.AUTOCUT_AI_TIMEOUT_MS || 90000);
 const MAX_QUEUE_LENGTH = Number(process.env.AUTOCUT_MAX_QUEUE || 12);
+const PROGRESS_TTL_MS = 5 * 60 * 1000;
 
-// Singleton persistent worker + serialized queue (prevents RAM exhaustion under concurrent load)
+// Singleton persistent worker + serialized queue + live job progress tracker
 const state =
   global._tswAiWorkerState ||
   (global._tswAiWorkerState = {
@@ -28,7 +29,37 @@ const state =
     nextId: 1,
     activeJob: null,
     queue: [],
+    progressMap: new Map(),
   });
+
+// Ensure progressMap exists if state was initialized before hot reload
+if (!state.progressMap) {
+  state.progressMap = new Map();
+}
+
+function setJobProgress(clientJobId, entry) {
+  if (!clientJobId) return;
+  const now = Date.now();
+  state.progressMap.set(clientJobId, { ...entry, updatedAt: now });
+  if (state.progressMap.size > 100) {
+    for (const [k, v] of state.progressMap.entries()) {
+      if (now - v.updatedAt > PROGRESS_TTL_MS) {
+        state.progressMap.delete(k);
+      }
+    }
+  }
+}
+
+export function getJobProgress(clientJobId) {
+  if (!clientJobId) return null;
+  const entry = state.progressMap.get(String(clientJobId));
+  if (!entry) return null;
+  if (Date.now() - entry.updatedAt > PROGRESS_TTL_MS) {
+    state.progressMap.delete(String(clientJobId));
+    return null;
+  }
+  return entry;
+}
 
 function getWorkerScriptPath() {
   const parts = [process.cwd(), 'src', 'lib', 'ai-worker.mjs'];
@@ -53,6 +84,16 @@ function spawnWorker() {
     const job = state.activeJob;
     if (!job || job.id !== msg?.id) return;
 
+    if (msg.type === 'progress') {
+      setJobProgress(job.clientJobId, {
+        status: 'processing',
+        stage: msg.stage,
+        percent: msg.percent,
+        detail: msg.detail,
+      });
+      return;
+    }
+
     clearTimeout(job.timer);
     state.activeJob = null;
 
@@ -61,13 +102,33 @@ function spawnWorker() {
       if (msg.result?.hardwareBackend) {
         state.hardwareBackend = msg.result.hardwareBackend;
       }
+      setJobProgress(job.clientJobId, {
+        status: 'complete',
+        stage: 'complete',
+        percent: 100,
+        detail: 'Transparent PNG ready',
+        layer2Mode: msg.result?.layer2?.mode || '',
+      });
       const res = {
         ...msg.result,
         pngBuffer: Buffer.from(msg.result.pngBuffer),
+        rawMaskPngBuffer: msg.result.rawMaskPngBuffer
+          ? Buffer.from(msg.result.rawMaskPngBuffer)
+          : null,
+        refinedMaskPngBuffer: msg.result.refinedMaskPngBuffer
+          ? Buffer.from(msg.result.refinedMaskPngBuffer)
+          : null,
       };
       job.resolve(res);
     } else {
-      job.reject(new Error(msg.error || 'Local AI worker failed.'));
+      const errMsg = msg.error || 'Local AI worker failed.';
+      setJobProgress(job.clientJobId, {
+        status: 'error',
+        stage: 'error',
+        percent: 0,
+        detail: errMsg,
+      });
+      job.reject(new Error(errMsg));
     }
 
     drainQueue();
@@ -80,6 +141,12 @@ function spawnWorker() {
     state.activeJob = null;
     if (job) {
       clearTimeout(job.timer);
+      setJobProgress(job.clientJobId, {
+        status: 'error',
+        stage: 'error',
+        percent: 0,
+        detail: err.message,
+      });
       job.reject(new Error(`AI worker error: ${err.message}`));
     }
     drainQueue();
@@ -94,6 +161,12 @@ function spawnWorker() {
       const job = state.activeJob;
       state.activeJob = null;
       clearTimeout(job.timer);
+      setJobProgress(job.clientJobId, {
+        status: 'error',
+        stage: 'error',
+        percent: 0,
+        detail: `AI worker exited unexpectedly (code ${code}).`,
+      });
       job.reject(new Error(`AI worker exited unexpectedly (code ${code}).`));
       drainQueue();
     }
@@ -109,11 +182,34 @@ function drainQueue() {
   const job = state.queue.shift();
   state.activeJob = job;
 
+  // Update remaining queued jobs' positions
+  state.queue.forEach((qJob, idx) => {
+    setJobProgress(qJob.clientJobId, {
+      status: 'queued',
+      stage: 'queued',
+      percent: 4,
+      detail: `Waiting in local AI queue (position ${idx + 1})`,
+    });
+  });
+
+  setJobProgress(job.clientJobId, {
+    status: 'processing',
+    stage: 'starting',
+    percent: 6,
+    detail: 'Starting three-layer background removal pipeline',
+  });
+
   let worker;
   try {
     worker = spawnWorker();
   } catch (err) {
     state.activeJob = null;
+    setJobProgress(job.clientJobId, {
+      status: 'error',
+      stage: 'error',
+      percent: 0,
+      detail: err.message,
+    });
     job.reject(err);
     drainQueue();
     return;
@@ -126,11 +222,14 @@ function drainQueue() {
     state.worker = null;
     state.ready = false;
     staleWorker?.terminate().catch(() => {});
-    job.reject(
-      new Error(
-        `Background removal timed out after ${Math.round(AI_TIMEOUT_MS / 1000)}s. Try a smaller image or retry.`
-      )
-    );
+    const errMsg = `Background removal timed out after ${Math.round(AI_TIMEOUT_MS / 1000)}s. Try a smaller image or retry.`;
+    setJobProgress(job.clientJobId, {
+      status: 'error',
+      stage: 'timeout',
+      percent: 0,
+      detail: errMsg,
+    });
+    job.reject(new Error(errMsg));
     drainQueue();
   }, AI_TIMEOUT_MS);
 
@@ -138,7 +237,10 @@ function drainQueue() {
     job.inputBuffer.byteOffset,
     job.inputBuffer.byteOffset + job.inputBuffer.byteLength
   );
-  worker.postMessage({ id: job.id, type: 'remove-bg', buffer: ab }, [ab]);
+  worker.postMessage(
+    { id: job.id, type: 'remove-bg', buffer: ab, options: job.options || {} },
+    [ab]
+  );
 }
 
 export function getAiModelStatus() {
@@ -148,6 +250,7 @@ export function getAiModelStatus() {
     modelId: AI_MODEL_ID,
     dtype: AI_MODEL_DTYPE,
     license: AI_MODEL_LICENSE,
+    architecture: '3-layer-adaptive-matting',
     engine: `local-onnx-${state.hardwareBackend}`,
     hardware: state.hardwareBackend,
     workerActive: Boolean(state.worker),
@@ -159,9 +262,10 @@ export function getAiModelStatus() {
 
 /**
  * Queues a non-blocking local AI background removal job on the isolated worker thread.
- * Handles concurrency safely (1 active inference at a time) with timeout & crash recovery.
+ * Supports live progress tracking via `options.jobId`, adaptive matting overrides,
+ * and optional debug mask export.
  */
-export async function removeBackgroundLocal(inputBuffer) {
+export async function removeBackgroundLocal(inputBuffer, options = {}) {
   if (!Buffer.isBuffer(inputBuffer) || inputBuffer.length === 0) {
     throw new Error('Empty image buffer provided.');
   }
@@ -170,9 +274,33 @@ export async function removeBackgroundLocal(inputBuffer) {
     throw new Error('AI processing queue is currently full. Please retry in a few seconds.');
   }
 
+  const clientJobId = options.jobId ? String(options.jobId).slice(0, 64) : '';
+  if (clientJobId) {
+    setJobProgress(clientJobId, {
+      status: 'queued',
+      stage: 'queued',
+      percent: 3,
+      detail:
+        state.activeJob || state.queue.length > 0
+          ? `Queued behind ${state.queue.length + 1} active AI job(s)`
+          : 'Image validated — starting AI segmentation',
+    });
+  }
+
   return new Promise((resolve, reject) => {
     const id = state.nextId++;
-    state.queue.push({ id, inputBuffer, resolve, reject, timer: null });
+    state.queue.push({
+      id,
+      clientJobId,
+      inputBuffer,
+      options: {
+        mattingMode: options.mattingMode || 'auto',
+        returnDebugMasks: Boolean(options.returnDebugMasks),
+      },
+      resolve,
+      reject,
+      timer: null,
+    });
     drainQueue();
   });
 }

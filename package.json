@@ -11,6 +11,7 @@
     "gen:assets": "node scripts/generate-autocut-assets.mjs",
     "dataset:ai": "node scripts/build-benchmark-dataset.mjs",
     "benchmark:ai": "node scripts/benchmark-ai.mjs",
+    "test:three-layer": "node scripts/test-three-layer.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {
