@@ -45,6 +45,10 @@ const WebsiteSettingSchema = new mongoose.Schema(
       showStickyBar: { type: Boolean, default: true },
       showWhatsappFab: { type: Boolean, default: true },
     },
+    homepageContent: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     orderSlaNotice: {
       type: String,
       default:

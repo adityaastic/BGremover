@@ -17,7 +17,7 @@ import {
 import BeforeAfterSlider from './BeforeAfterSlider';
 import { useToast } from './ToastProvider';
 
-export default function DashboardClient({ initialUser, initialProjects }) {
+export default function DashboardClient({ initialUser, initialProjects, storyBanner = null }) {
   const router = useRouter();
   const { toast } = useToast();
   const fileInputRef = useRef(null);
@@ -121,25 +121,25 @@ export default function DashboardClient({ initialUser, initialProjects }) {
           data-testid="dashboard-file-input"
         />
 
-        {/* Top TEAM SQUAREWORK Brand Intro */}
-        <div className="studio-panel p-5 sm:p-6 bg-white space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="section-label">TEAM SQUAREWORK · Serving the Automotive Industry Since 2015</p>
-            <span className="text-xs font-display font-bold text-accent">
-              “Better Images. Less Time. Lower Costs. Higher Profit Potential.”
-            </span>
+        {/* Top TEAM SQUAREWORK Brand Intro (editable from Admin -> Homepage Editor) */}
+        {storyBanner?.show !== false ? (
+          <div className="studio-panel p-5 sm:p-6 bg-white space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="section-label">
+                {storyBanner?.label || 'TEAM SQUAREWORK · Serving the Automotive Industry Since 2015'}
+              </p>
+              {storyBanner?.quote || !storyBanner ? (
+                <span className="text-xs font-display font-bold text-accent">
+                  {storyBanner?.quote || '“Better Images. Less Time. Lower Costs. Higher Profit Potential.”'}
+                </span>
+              ) : null}
+            </div>
+            <p className="text-xs sm:text-sm text-text-secondary leading-relaxed whitespace-pre-line">
+              {storyBanner?.text ||
+                'TEAM SQUAREWORK has been serving the automotive industry since 2015, providing car image editing services and working with multiple car dealerships. Building on that experience, we created TSW Auto AI—an AI-powered platform designed to help dealerships save time, improve marketing, and unlock more profit potential. With smarter AI car image editing, faster turnaround, and professional visuals, TSW Auto AI helps automotive businesses showcase vehicles better, attract attention, and create more opportunities for sales.'}
+            </p>
           </div>
-          <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-            <strong className="text-text-primary font-semibold">TEAM SQUAREWORK</strong> has been
-            serving the automotive industry since 2015, providing car image editing services and
-            working with multiple car dealerships. Building on that experience, we created{' '}
-            <strong className="text-text-primary font-semibold">TSW Auto AI</strong>—an AI-powered
-            platform designed to help dealerships save time, improve marketing, and unlock more
-            profit potential. With smarter AI car image editing, faster turnaround, and professional
-            visuals, TSW Auto AI helps automotive businesses showcase vehicles better, attract
-            attention, and create more opportunities for sales.
-          </p>
-        </div>
+        ) : null}
 
         {/* Top Header Row */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">

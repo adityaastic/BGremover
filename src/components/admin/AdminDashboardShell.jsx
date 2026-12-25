@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
+  Home,
   ShoppingBag,
   Image as ImageIcon,
   DollarSign,
@@ -41,9 +42,11 @@ import {
   CaseStudiesPanel,
   BlogPostsPanel,
 } from './AdminContentPanels';
+import AdminHomepagePanel from './AdminHomepagePanel';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, perm: 'dashboard:view' },
+  { id: 'homepage', label: 'Homepage Editor', icon: Home, perm: 'content:read' },
   { id: 'orders', label: 'Orders', icon: ShoppingBag, perm: 'orders:read' },
   { id: 'trials', label: 'Trial Requests', icon: ImageIcon, perm: 'trials:read' },
   { id: 'enquiries', label: 'Enquiries & Demos', icon: MessageSquare, perm: 'enquiries:read' },
@@ -163,6 +166,7 @@ export default function AdminDashboardShell({ session }) {
 
         <main className="flex-1 p-6 lg:p-8 max-w-6xl w-full mx-auto">
           {activeTab === 'overview' ? <OverviewPanel /> : null}
+          {activeTab === 'homepage' ? <AdminHomepagePanel /> : null}
           {activeTab === 'orders' ? <OrdersPanel /> : null}
           {activeTab === 'trials' ? <TrialsPanel /> : null}
           {activeTab === 'enquiries' ? <EnquiriesPanel /> : null}

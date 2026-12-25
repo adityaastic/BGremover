@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import connectDB from '@/lib/db';
 import { Project } from '@/models';
 import { getCustomerSession } from '@/lib/customer-auth';
+import { getHomepageContent } from '@/lib/homepage-content';
 import DashboardClient from '@/components/DashboardClient';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,10 @@ export default async function DashboardPage() {
   }
 
   await connectDB();
-  const docs = await Project.find({ userId: user.id }).sort({ updatedAt: -1 }).limit(30).lean();
+  const [docs, homepageContent] = await Promise.all([
+    Project.find({ userId: user.id }).sort({ updatedAt: -1 }).limit(30).lean(),
+    getHomepageContent(),
+  ]);
   const projects = docs.map((p) => ({
     id: String(p._id),
     name: p.name,
@@ -33,5 +37,16 @@ export default async function DashboardPage() {
     updatedAt: p.updatedAt?.toISOString() || '',
   }));
 
-  return <DashboardClient initialUser={user} initialProjects={projects} />;
+  return (
+    <DashboardClient
+      initialUser={user}
+      initialProjects={projects}
+      storyBanner={{
+        show: homepageContent.showStoryBanner,
+        label: homepageContent.storyLabel,
+        text: homepageContent.storyText,
+        quote: homepageContent.storyQuote,
+      }}
+    />
+  );
 }

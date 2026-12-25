@@ -54,14 +54,15 @@ const SHOWCASE_EXAMPLES = [
   },
 ];
 
-export default function LandingShowcase() {
-  const [activeId, setActiveId] = useState(SHOWCASE_EXAMPLES[0].id);
-  const current = SHOWCASE_EXAMPLES.find((ex) => ex.id === activeId) || SHOWCASE_EXAMPLES[0];
+export default function LandingShowcase({ examples = SHOWCASE_EXAMPLES }) {
+  const list = Array.isArray(examples) && examples.length > 0 ? examples : SHOWCASE_EXAMPLES;
+  const [activeId, setActiveId] = useState(list[0].id);
+  const current = list.find((ex) => ex.id === activeId) || list[0];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
-        {SHOWCASE_EXAMPLES.map((ex) => {
+        {list.map((ex) => {
           const active = ex.id === activeId;
           return (
             <button
