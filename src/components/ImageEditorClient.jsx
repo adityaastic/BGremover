@@ -23,7 +23,11 @@ import {
   Brush,
   AlertTriangle,
 } from 'lucide-react';
-import { BUILTIN_BACKGROUNDS, getBuiltinBackgroundById } from '@/lib/backgrounds';
+import {
+  BUILTIN_BACKGROUNDS,
+  BACKGROUND_CATEGORIES,
+  getBuiltinBackgroundById,
+} from '@/lib/backgrounds';
 import MaskRefineModal from './MaskRefineModal';
 import { useToast } from './ToastProvider';
 
@@ -46,6 +50,7 @@ export default function ImageEditorClient({
 
   const [bgType, setBgType] = useState(initialProject?.backgroundType || 'transparent');
   const [bgId, setBgId] = useState(initialProject?.backgroundId || '');
+  const [bgCategory, setBgCategory] = useState('All');
   const [customBgUrl, setCustomBgUrl] = useState(initialProject?.customBackgroundUrl || '');
 
   const [transform, setTransform] = useState(
@@ -434,13 +439,32 @@ export default function ImageEditorClient({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                Background Gallery
+                Background Gallery ({BUILTIN_BACKGROUNDS.length})
               </p>
               <Layers className="w-3.5 h-3.5 text-text-muted" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {BUILTIN_BACKGROUNDS.map((bg) => {
+            <div className="flex flex-wrap gap-1">
+              {BACKGROUND_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setBgCategory(cat)}
+                  className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors ${
+                    bgCategory === cat
+                      ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
+              {BUILTIN_BACKGROUNDS.filter(
+                (bg) => bgCategory === 'All' || bg.category === bgCategory
+              ).map((bg) => {
                 const selected = bgType === 'preset' && bgId === bg.id;
                 return (
                   <button
