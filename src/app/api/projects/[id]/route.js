@@ -122,7 +122,7 @@ export async function PATCH(request, context) {
         backgroundId: project.backgroundId,
         customBackgroundUrl: project.customBackgroundUrl,
         transform: project.transform,
-        quality: project.isFreeQuota ? '500kb' : 'hd',
+        quality: auth.user.usage?.isUnlimited || !project.isFreeQuota ? 'hd' : '500kb',
         format: project.backgroundType === 'transparent' ? 'png' : 'jpeg',
       });
 

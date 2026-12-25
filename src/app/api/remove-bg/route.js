@@ -8,6 +8,7 @@ import {
   FREE_IMAGE_LIMIT,
   PRICE_PER_IMAGE_USD,
   formatUsageSummary,
+  isUnlimitedFreeEmail,
 } from '@/lib/customer-auth';
 import { getExtension, persistFileBuffer } from '@/lib/storage';
 import { removeBackgroundLocal } from '@/lib/bg-remover';
@@ -118,10 +119,14 @@ export async function POST(request) {
       return NextResponse.json({ error: 'User account not found.' }, { status: 404 });
     }
 
-    const isFreeQuota = Number(userDoc.freeImagesUsed || 0) < FREE_IMAGE_LIMIT;
+    const unlimited = isUnlimitedFreeEmail(userDoc.email);
+    const isFreeQuota = unlimited || Number(userDoc.freeImagesUsed || 0) < FREE_IMAGE_LIMIT;
     const unitCostUsd = isFreeQuota ? '0.00' : PRICE_PER_IMAGE_USD;
 
-    if (isFreeQuota) {
+    if (unlimited) {
+      userDoc.billableImagesCount = 0;
+      userDoc.billableAmountUsd = '0.00';
+    } else if (isFreeQuota) {
       userDoc.freeImagesUsed = Number(userDoc.freeImagesUsed || 0) + 1;
     } else {
       userDoc.billableImagesCount = Number(userDoc.billableImagesCount || 0) + 1;

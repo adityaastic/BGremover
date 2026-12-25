@@ -181,9 +181,13 @@ export default function DashboardClient({ initialUser, initialProjects }) {
             </p>
             <div className="flex items-baseline justify-between">
               <p className="font-display font-bold text-2xl text-white" data-testid="free-remaining">
-                {usage.remainingFreeImages} / {usage.freeLimit} Free Left
+                {usage.isUnlimited
+                  ? 'Unlimited Free'
+                  : `${usage.remainingFreeImages} / ${usage.freeLimit} Free Left`}
               </p>
-              <span className="text-xs font-mono text-accent">$0.29 / img after</span>
+              <span className="text-xs font-mono text-accent">
+                {usage.isUnlimited ? 'Full HD Unlocked' : '$0.29 / img after'}
+              </span>
             </div>
           </div>
 
@@ -209,8 +213,9 @@ export default function DashboardClient({ initialUser, initialProjects }) {
           </div>
 
           <p className="text-xs text-text-muted leading-relaxed">
-            First 2 images are free (up to 500 KB download). After 2 images, usage is tracked at
-            $0.29/image with HD export unlocked (payment bypassed during preview).
+            {usage.isUnlimited
+              ? 'Your account has unlimited free AI background removals and Full HD exports enabled.'
+              : 'First 2 images are free (up to 500 KB download). After 2 images, usage is tracked at $0.29/image with HD export unlocked (payment bypassed during preview).'}
           </p>
         </div>
       </div>

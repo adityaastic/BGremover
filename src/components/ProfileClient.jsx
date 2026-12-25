@@ -101,7 +101,7 @@ export default function ProfileClient({ initialUser }) {
             Usage & Billing Tracker
           </h2>
           <span className="text-xs font-mono text-text-muted">
-            Payment Disabled (Preview Mode)
+            {usage.isUnlimited ? 'Unlimited Free Account (Full HD)' : 'Payment Disabled (Preview Mode)'}
           </span>
         </div>
 
@@ -109,7 +109,7 @@ export default function ProfileClient({ initialUser }) {
           <div className="p-3.5 rounded-xl bg-bg-surface border border-white/[0.06]">
             <p className="text-[11px] text-text-muted">Free Remaining</p>
             <p className="font-mono text-xl font-semibold text-white mt-1">
-              {usage.remainingFreeImages} / {usage.freeLimit}
+              {usage.isUnlimited ? 'Unlimited' : `${usage.remainingFreeImages} / ${usage.freeLimit}`}
             </p>
           </div>
           <div className="p-3.5 rounded-xl bg-bg-surface border border-white/[0.06]">

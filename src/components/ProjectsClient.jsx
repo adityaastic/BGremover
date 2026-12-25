@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useToast } from './ToastProvider';
 
-export default function ProjectsClient({ initialProjects }) {
+export default function ProjectsClient({ initialProjects, isUnlimited = false }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
@@ -117,7 +117,7 @@ export default function ProjectsClient({ initialProjects }) {
     }
     setBusyId(project.id);
     try {
-      const quality = project.isFreeQuota ? '500kb' : 'hd';
+      const quality = isUnlimited || !project.isFreeQuota ? 'hd' : '500kb';
       const res = await fetch(`/api/projects/${project.id}/export`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -300,7 +300,11 @@ export default function ProjectsClient({ initialProjects }) {
                   {project.vehicleType}
                 </span>
                 <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-mono bg-bg/85 text-accent border border-white/10">
-                  {project.isFreeQuota ? 'FREE (500KB)' : `$${project.unitCostUsd} HD`}
+                  {isUnlimited
+                    ? 'FREE HD'
+                    : project.isFreeQuota
+                      ? 'FREE (500KB)'
+                      : `$${project.unitCostUsd} HD`}
                 </span>
               </Link>
 

@@ -61,7 +61,9 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
     bgType === 'preset' ? activePreset?.url || '' : bgType === 'custom' ? customBgUrl : '';
 
   const hasImage = Boolean(project?.cutoutUrl);
-  const isFreeProject = project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0;
+  const isUnlimited = Boolean(usage?.isUnlimited);
+  const isFreeLockedHd =
+    !isUnlimited && (project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0);
 
   // 1. Upload & run real local AI background removal
   const handleVehicleUpload = async (e) => {
@@ -805,19 +807,19 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
 
             <button
               type="button"
-              disabled={!hasImage || isFreeProject || Boolean(downloading)}
+              disabled={!hasImage || isFreeLockedHd || Boolean(downloading)}
               onClick={() => handleDownload('hd')}
               data-testid="download-hd-btn"
               className="btn-outline w-full !py-2.5 text-xs"
             >
               {downloading === 'hd' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isFreeProject ? (
+              ) : isFreeLockedHd ? (
                 <Lock className="w-3.5 h-3.5 text-text-muted" />
               ) : (
                 <Download className="w-4 h-4 text-accent" />
               )}
-              {isFreeProject
+              {isFreeLockedHd
                 ? 'HD Export (Unlocked at $0.29/img)'
                 : downloading === 'hd'
                   ? 'Exporting HD...'
@@ -828,7 +830,7 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
               <div className="flex justify-between text-text-secondary">
                 <span>Free Remaining</span>
                 <span className="font-mono text-white" data-testid="editor-free-remaining">
-                  {usage.remainingFreeImages} / {usage.freeLimit}
+                  {isUnlimited ? 'Unlimited' : `${usage.remainingFreeImages} / ${usage.freeLimit}`}
                 </span>
               </div>
               <div className="flex justify-between text-text-secondary">
@@ -838,15 +840,17 @@ export default function ImageEditorClient({ initialUser, initialProject = null, 
                 </span>
               </div>
               <div className="flex justify-between text-text-secondary">
-                <span>Tracked ($0.29/img)</span>
+                <span>{isUnlimited ? 'Account Plan' : 'Tracked ($0.29/img)'}</span>
                 <span className="font-mono text-accent" data-testid="editor-billable-usd">
-                  ${usage.billableAmountUsd}
+                  {isUnlimited ? 'Unlimited Free' : `$${usage.billableAmountUsd}`}
                 </span>
               </div>
               <p className="text-[10px] text-text-muted pt-1">
-                {isFreeProject
-                  ? 'This image uses a free slot (max 500 KB download).'
-                  : 'Billable image ($0.29 tracked — payment disabled during preview). Full HD unlocked.'}
+                {isUnlimited
+                  ? 'Owner Unlimited Free access — unlimited processing & Full HD exports enabled.'
+                  : isFreeLockedHd
+                    ? 'This image uses a free slot (max 500 KB download).'
+                    : 'Billable image ($0.29 tracked — payment disabled during preview). Full HD unlocked.'}
               </p>
             </div>
           </div>

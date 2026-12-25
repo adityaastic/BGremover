@@ -64,10 +64,9 @@ export async function POST(request, context) {
 
     const opts = parsed.data;
 
-    // Enforce free-tier 500 KB download restriction strictly:
-    // Free quota images (first 2) are limited to 500 KB downloads.
-    // Billable ($0.29 tracked, payment bypassed) images unlock full HD export.
-    if (opts.quality === 'hd' && project.isFreeQuota) {
+    // Enforce free-tier 500 KB download restriction strictly for regular accounts:
+    // Unlimited free accounts (e.g. adityapwskill@gmail.com) and billable ($0.29) images unlock full HD export.
+    if (opts.quality === 'hd' && project.isFreeQuota && !auth.user.usage?.isUnlimited) {
       return NextResponse.json(
         {
           error:

@@ -36,7 +36,7 @@ export default async function ProjectsPage() {
 
   return (
     <Suspense fallback={<div className="p-10 text-sm text-text-muted">Loading projects...</div>}>
-      <ProjectsClient initialProjects={projects} />
+      <ProjectsClient initialProjects={projects} isUnlimited={Boolean(user.usage?.isUnlimited)} />
     </Suspense>
   );
 }

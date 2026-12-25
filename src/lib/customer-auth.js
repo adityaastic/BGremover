@@ -11,6 +11,18 @@ export const FREE_IMAGE_LIMIT = 2;
 export const PRICE_PER_IMAGE_USD = '0.29';
 export const FREE_MAX_DOWNLOAD_BYTES = 500 * 1024; // 500 KB
 
+const DEFAULT_UNLIMITED_EMAILS = ['adityapwskill@gmail.com'];
+
+export function isUnlimitedFreeEmail(email = '') {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return false;
+  const extra = (process.env.UNLIMITED_FREE_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return DEFAULT_UNLIMITED_EMAILS.includes(normalized) || extra.includes(normalized);
+}
+
 const JWT_ISSUER = 'autocut-studio';
 const JWT_AUDIENCE = 'autocut-customer';
 
@@ -27,6 +39,23 @@ function getSecretKey() {
 
 export function formatUsageSummary(user) {
   const totalImagesProcessed = Number(user?.totalImagesProcessed || 0);
+  const unlimited = isUnlimitedFreeEmail(user?.email);
+
+  if (unlimited) {
+    return {
+      isUnlimited: true,
+      freeLimit: null,
+      freeImagesUsed: totalImagesProcessed,
+      remainingFreeImages: null,
+      totalImagesProcessed,
+      billableImagesCount: 0,
+      pricePerImageUsd: '0.00',
+      billableAmountUsd: '0.00',
+      freeMaxDownloadKb: null,
+      paymentBypassActive: false,
+    };
+  }
+
   const freeImagesUsed = Math.min(FREE_IMAGE_LIMIT, Number(user?.freeImagesUsed || 0));
   const remainingFreeImages = Math.max(0, FREE_IMAGE_LIMIT - freeImagesUsed);
   const billableImagesCount = Number(user?.billableImagesCount || 0);
@@ -35,6 +64,7 @@ export function formatUsageSummary(user) {
     .toFixed(2);
 
   return {
+    isUnlimited: false,
     freeLimit: FREE_IMAGE_LIMIT,
     freeImagesUsed,
     remainingFreeImages,
