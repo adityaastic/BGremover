@@ -18,6 +18,28 @@ const exportSchema = z.object({
       x: z.coerce.number().min(-0.5).max(0.5),
       y: z.coerce.number().min(-0.5).max(0.5),
       scale: z.coerce.number().min(0.25).max(1.6),
+      flipX: z.boolean().optional().default(false),
+    })
+    .optional(),
+  realism: z
+    .object({
+      shadowIntensity: z.coerce.number().min(0).max(100).default(75),
+      reflectionIntensity: z.coerce.number().min(0).max(100).default(35),
+      matchLighting: z.boolean().default(true),
+    })
+    .optional(),
+  branding: z
+    .object({
+      enabled: z.boolean().default(false),
+      logoUrl: z.string().max(600).optional().default(''),
+      logoPosition: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional().default('top-left'),
+      logoScale: z.coerce.number().min(8).max(35).optional().default(18),
+      logoOpacity: z.coerce.number().min(30).max(100).optional().default(95),
+      bannerEnabled: z.boolean().optional().default(false),
+      dealershipName: z.string().max(80).optional().default(''),
+      website: z.string().max(100).optional().default(''),
+      phone: z.string().max(40).optional().default(''),
+      accentColor: z.string().max(16).optional().default('#0F172A'),
     })
     .optional(),
   quality: z.enum(['500kb', 'hd']).default('500kb'),
@@ -80,7 +102,13 @@ export async function POST(request, context) {
     const bgType = opts.backgroundType ?? project.backgroundType ?? 'transparent';
     const bgId = opts.backgroundId ?? project.backgroundId ?? '';
     const customBg = opts.customBackgroundUrl ?? project.customBackgroundUrl ?? '';
-    const transform = opts.transform ?? project.transform ?? { x: 0, y: 0, scale: 0.85 };
+    const transform = opts.transform ?? project.transform ?? { x: 0, y: 0, scale: 0.85, flipX: false };
+    const realism = opts.realism ?? project.realism ?? {
+      shadowIntensity: 75,
+      reflectionIntensity: 35,
+      matchLighting: true,
+    };
+    const branding = opts.branding ?? project.branding ?? auth.user.branding ?? null;
 
     const rendered = await compositeVehicleImage({
       cutoutUrl: project.cutoutUrl,
@@ -88,6 +116,8 @@ export async function POST(request, context) {
       backgroundId: bgId,
       customBackgroundUrl: customBg,
       transform,
+      realism,
+      branding,
       quality: opts.quality,
       format: bgType === 'transparent' ? 'png' : opts.format,
     });
@@ -97,6 +127,8 @@ export async function POST(request, context) {
       project.backgroundId = bgId;
       project.customBackgroundUrl = customBg;
       project.transform = transform;
+      project.realism = realism;
+      if (branding) project.branding = branding;
       const storedFinal = await persistFileBuffer({
         buffer: rendered.buffer,
         originalName: `export_${id}.${rendered.ext}`,

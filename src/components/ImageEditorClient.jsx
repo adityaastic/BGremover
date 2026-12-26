@@ -22,6 +22,10 @@ import {
   ArrowLeft,
   Brush,
   AlertTriangle,
+  FlipHorizontal2,
+  Sun,
+  Sparkles,
+  BadgeCheck,
 } from 'lucide-react';
 import {
   BUILTIN_BACKGROUNDS,
@@ -41,6 +45,7 @@ export default function ImageEditorClient({
 
   const vehicleInputRef = useRef(null);
   const bgInputRef = useRef(null);
+  const logoInputRef = useRef(null);
   const canvasRef = useRef(null);
 
   const [usage, setUsage] = useState(initialUser.usage);
@@ -53,9 +58,34 @@ export default function ImageEditorClient({
   const [bgCategory, setBgCategory] = useState('All');
   const [customBgUrl, setCustomBgUrl] = useState(initialProject?.customBackgroundUrl || '');
 
-  const [transform, setTransform] = useState(
-    initialProject?.transform || { x: 0, y: 0, scale: 0.85 }
-  );
+  const [transform, setTransform] = useState({
+    x: initialProject?.transform?.x ?? 0,
+    y: initialProject?.transform?.y ?? 0,
+    scale: initialProject?.transform?.scale ?? 0.85,
+    flipX: Boolean(initialProject?.transform?.flipX),
+  });
+  const [realism, setRealism] = useState({
+    shadowIntensity: initialProject?.realism?.shadowIntensity ?? 75,
+    reflectionIntensity: initialProject?.realism?.reflectionIntensity ?? 35,
+    matchLighting: initialProject?.realism?.matchLighting !== false,
+  });
+  const defaultBrand = initialProject?.branding?.enabled
+    ? initialProject.branding
+    : initialUser?.branding || {
+        enabled: false,
+        logoUrl: '',
+        logoPosition: 'top-left',
+        logoScale: 18,
+        logoOpacity: 95,
+        bannerEnabled: false,
+        dealershipName: initialUser?.company || '',
+        website: '',
+        phone: initialUser?.phone || '',
+        accentColor: '#0F172A',
+      };
+  const [branding, setBranding] = useState(defaultBrand);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingBrandKit, setSavingBrandKit] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [compareMode, setCompareMode] = useState(false);
   const [comparePercent, setComparePercent] = useState(50);
@@ -195,6 +225,46 @@ export default function ImageEditorClient({
     }
   };
 
+  // 2B. Upload custom dealership logo & save Brand Kit
+  const handleLogoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.append('logo', file);
+      const res = await fetch('/api/branding/logo', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Logo upload failed.');
+      setBranding((prev) => ({ ...prev, enabled: true, logoUrl: data.logoUrl }));
+      toast({ title: 'Dealership logo uploaded' });
+    } catch (err) {
+      toast({ title: 'Logo upload failed', description: err.message, variant: 'error' });
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSaveBrandKit = async () => {
+    setSavingBrandKit(true);
+    try {
+      const res = await fetch('/api/branding', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branding }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save brand kit.');
+      setBranding(data.branding);
+      toast({ title: 'Brand Kit saved', description: 'Will apply by default across Editor & Bulk Studio.' });
+    } catch (err) {
+      toast({ title: 'Brand Kit error', description: err.message, variant: 'error' });
+    } finally {
+      setSavingBrandKit(false);
+    }
+  };
+
   // 3. Save project or move to completed
   const handleSaveProject = async (nextStatus) => {
     if (!project?.id) {
@@ -213,6 +283,8 @@ export default function ImageEditorClient({
           backgroundId: bgId,
           customBackgroundUrl: customBgUrl,
           transform,
+          realism,
+          branding,
           ...(nextStatus ? { status: nextStatus } : {}),
           renderFinal: true,
         }),
@@ -246,6 +318,8 @@ export default function ImageEditorClient({
           backgroundId: bgId,
           customBackgroundUrl: customBgUrl,
           transform,
+          realism,
+          branding,
           quality,
           format: bgType === 'transparent' ? 'png' : format,
           saveFinal: true,
@@ -332,6 +406,14 @@ export default function ImageEditorClient({
         onChange={handleCustomBgUpload}
         className="hidden"
         data-testid="editor-bg-input"
+      />
+      <input
+        ref={logoInputRef}
+        type="file"
+        accept="image/png,image/webp,image/jpeg"
+        onChange={handleLogoUpload}
+        className="hidden"
+        data-testid="editor-logo-input"
       />
 
       {/* Compact Top Project Bar */}
@@ -705,7 +787,7 @@ export default function ImageEditorClient({
                     />
                   ) : null}
 
-                  {/* Transparent Vehicle Cutout Layer (with realistic showroom floor shadow preview when backdrop is active) */}
+                  {/* Transparent Vehicle Cutout Layer (with realistic floor shadow, reflection & flip preview) */}
                   <div
                     onPointerDown={onVehiclePointerDown}
                     onPointerMove={onVehiclePointerMove}
@@ -723,14 +805,86 @@ export default function ImageEditorClient({
                       className="max-w-full max-h-full object-contain pointer-events-none"
                       style={{
                         transform: `translate(${transform.x * 100}%, ${
-                          (transform.y + (activeBgUrl ? (activePreset?.category === 'Dealership' ? 0.04 : 0.08) : 0)) * 100
-                        }%) scale(${activeBgUrl ? transform.scale * 0.88 : transform.scale})`,
-                        filter: activeBgUrl
-                          ? 'drop-shadow(0 18px 14px rgba(4, 7, 12, 0.58)) drop-shadow(0 6px 6px rgba(4, 7, 12, 0.45))'
-                          : 'none',
+                          (transform.y +
+                            (activeBgUrl
+                              ? activePreset?.category === 'Dealership' ||
+                                (branding.enabled && branding.bannerEnabled)
+                                ? 0.035
+                                : 0.08
+                              : 0)) *
+                          100
+                        }%) scale(${activeBgUrl ? transform.scale * 0.88 : transform.scale}) scaleX(${
+                          transform.flipX ? -1 : 1
+                        })`,
+                        filter:
+                          activeBgUrl && realism.shadowIntensity > 0
+                            ? `drop-shadow(0 18px 14px rgba(4, 7, 12, ${(
+                                0.65 *
+                                (realism.shadowIntensity / 100)
+                              ).toFixed(2)})) drop-shadow(0 6px 6px rgba(4, 7, 12, ${(
+                                0.52 *
+                                (realism.shadowIntensity / 100)
+                              ).toFixed(2)}))`
+                            : 'none',
                       }}
                     />
                   </div>
+
+                  {/* Live Custom Branding Overlay Preview (Logo + Optional Dealership Footer Banner) */}
+                  {!compareMode && branding.enabled ? (
+                    <>
+                      {branding.logoUrl ? (
+                        <img
+                          src={branding.logoUrl}
+                          alt="Dealership logo"
+                          draggable={false}
+                          data-testid="editor-brand-logo-preview"
+                          className="absolute pointer-events-none object-contain z-10"
+                          style={{
+                            width: `${branding.logoScale}%`,
+                            maxHeight: '16%',
+                            opacity: branding.logoOpacity / 100,
+                            top: branding.logoPosition.startsWith('top') ? '3.2%' : undefined,
+                            bottom: branding.logoPosition.startsWith('bottom')
+                              ? branding.bannerEnabled
+                                ? '14.5%'
+                                : '3.2%'
+                              : undefined,
+                            left: branding.logoPosition.endsWith('left') ? '3.2%' : undefined,
+                            right: branding.logoPosition.endsWith('right') ? '3.2%' : undefined,
+                          }}
+                        />
+                      ) : null}
+
+                      {branding.bannerEnabled ? (
+                        <div
+                          data-testid="editor-brand-banner-preview"
+                          className="absolute inset-x-0 bottom-0 h-[11.5%] bg-white border-t border-gray-200 flex items-center justify-between px-4 pointer-events-none z-10 overflow-hidden"
+                        >
+                          <div className="flex flex-col justify-center min-w-0">
+                            {branding.website ? (
+                              <span
+                                className="inline-block px-2.5 py-0.5 text-[10px] font-semibold text-white rounded-r truncate max-w-[220px]"
+                                style={{ backgroundColor: branding.accentColor || '#0F172A' }}
+                              >
+                                {branding.website}
+                              </span>
+                            ) : null}
+                            {branding.phone ? (
+                              <span className="text-[11px] font-bold text-[#0F172A] mt-0.5 truncate">
+                                {branding.phone}
+                              </span>
+                            ) : null}
+                          </div>
+                          {branding.dealershipName ? (
+                            <span className="font-display font-extrabold text-xs sm:text-sm text-[#0F172A] tracking-wide truncate pl-3">
+                              {branding.dealershipName}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
 
                   {/* Before / After Original Overlay */}
                   {compareMode && project.originalUrl ? (
@@ -856,13 +1010,48 @@ export default function ImageEditorClient({
               <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
                 Position &amp; Scale
               </p>
-              <button
-                type="button"
-                onClick={() => setTransform({ x: 0, y: 0, scale: 0.85 })}
-                className="text-[11px] font-medium text-accent hover:underline"
-              >
-                Center
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTransform((prev) => ({ ...prev, flipX: !prev.flipX }))}
+                  data-testid="editor-flip-btn"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${
+                    transform.flipX
+                      ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-3 h-3" /> Flip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTransform({ x: 0, y: 0, scale: 0.85, flipX: false })}
+                  className="text-[11px] font-medium text-accent hover:underline"
+                >
+                  Auto Fit
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { label: 'Wide 72%', s: 0.72 },
+                { label: 'Showroom 85%', s: 0.85 },
+                { label: 'Tight 96%', s: 0.96 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setTransform((prev) => ({ ...prev, x: 0, y: 0, scale: p.s }))}
+                  className={`py-1 rounded-md text-[10px] font-medium border ${
+                    Math.abs(transform.scale - p.s) < 0.02
+                      ? 'bg-accent-soft border-accent text-accent font-semibold'
+                      : 'bg-white border-gray-200 text-text-secondary hover:border-gray-400'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
 
             <div className="space-y-1">
@@ -915,6 +1104,205 @@ export default function ImageEditorClient({
                 className="w-full accent-[#0284C7]"
               />
             </div>
+          </div>
+
+          {/* Realism: Natural Shadows, Reflections & Lighting Match */}
+          {bgType !== 'transparent' ? (
+            <div className="space-y-3 pt-3 border-t border-gray-200">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted inline-flex items-center gap-1.5">
+                  <Sun className="w-3.5 h-3.5 text-accent" /> Shadows &amp; Reflections
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-text-secondary">
+                  <span>Ground Shadow</span>
+                  <span className="font-mono text-text-primary">{realism.shadowIntensity}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={realism.shadowIntensity}
+                  onChange={(e) =>
+                    setRealism((prev) => ({ ...prev, shadowIntensity: Number(e.target.value) }))
+                  }
+                  data-testid="editor-shadow-slider"
+                  className="w-full accent-[#0284C7]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-text-secondary">
+                  <span>Floor Reflection</span>
+                  <span className="font-mono text-text-primary">{realism.reflectionIntensity}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={realism.reflectionIntensity}
+                  onChange={(e) =>
+                    setRealism((prev) => ({ ...prev, reflectionIntensity: Number(e.target.value) }))
+                  }
+                  data-testid="editor-reflection-slider"
+                  className="w-full accent-[#0284C7]"
+                />
+              </div>
+
+              <label className="flex items-center justify-between text-xs text-text-secondary cursor-pointer">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-accent" /> Match Showroom Lighting
+                </span>
+                <input
+                  type="checkbox"
+                  checked={realism.matchLighting}
+                  onChange={(e) =>
+                    setRealism((prev) => ({ ...prev, matchLighting: e.target.checked }))
+                  }
+                  className="accent-[#0284C7] w-4 h-4"
+                />
+              </label>
+            </div>
+          ) : null}
+
+          {/* Custom Dealership Branding */}
+          <div className="space-y-3 pt-3 border-t border-gray-200">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted inline-flex items-center gap-1.5">
+                <BadgeCheck className="w-3.5 h-3.5 text-accent" /> Custom Branding
+              </p>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text-primary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(branding.enabled)}
+                  onChange={(e) =>
+                    setBranding((prev) => ({ ...prev, enabled: e.target.checked }))
+                  }
+                  data-testid="editor-branding-toggle"
+                  className="accent-[#0284C7] w-3.5 h-3.5"
+                />
+                Enable
+              </label>
+            </div>
+
+            {branding.enabled ? (
+              <div className="space-y-2.5 p-3 rounded-xl bg-bg-subtle border border-gray-200">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingLogo}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="btn-outline !py-1.5 !px-2.5 text-[11px] flex-1"
+                  >
+                    {uploadingLogo ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Upload className="w-3 h-3" />
+                    )}
+                    {branding.logoUrl ? 'Change Logo' : 'Upload Logo'}
+                  </button>
+                  {branding.logoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setBranding((prev) => ({ ...prev, logoUrl: '' }))}
+                      className="text-[11px] text-red-600 hover:underline px-1"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+
+                {branding.logoUrl ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => setBranding((prev) => ({ ...prev, logoPosition: pos }))}
+                        className={`py-1 rounded text-[10px] font-mono border ${
+                          branding.logoPosition === pos
+                            ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                            : 'bg-white text-text-secondary border-gray-200'
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                <label className="flex items-center justify-between text-[11px] font-medium text-text-primary cursor-pointer pt-1">
+                  <span>Show Dealership Footer Bar</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(branding.bannerEnabled)}
+                    onChange={(e) =>
+                      setBranding((prev) => ({ ...prev, bannerEnabled: e.target.checked }))
+                    }
+                    data-testid="editor-banner-toggle"
+                    className="accent-[#0284C7] w-3.5 h-3.5"
+                  />
+                </label>
+
+                {branding.bannerEnabled ? (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      placeholder="Dealership Name"
+                      value={branding.dealershipName || ''}
+                      onChange={(e) =>
+                        setBranding((prev) => ({ ...prev, dealershipName: e.target.value }))
+                      }
+                      data-testid="editor-brand-name-input"
+                      className="digi-input !py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Website (e.g. yourdealer.com)"
+                      value={branding.website || ''}
+                      onChange={(e) =>
+                        setBranding((prev) => ({ ...prev, website: e.target.value }))
+                      }
+                      className="digi-input !py-1.5 text-xs"
+                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Phone (+1 555-0100)"
+                        value={branding.phone || ''}
+                        onChange={(e) =>
+                          setBranding((prev) => ({ ...prev, phone: e.target.value }))
+                        }
+                        className="digi-input !py-1.5 text-xs flex-1"
+                      />
+                      <input
+                        type="color"
+                        aria-label="Banner accent color"
+                        value={branding.accentColor || '#0F172A'}
+                        onChange={(e) =>
+                          setBranding((prev) => ({ ...prev, accentColor: e.target.value }))
+                        }
+                        className="w-8 h-8 rounded border border-gray-200 cursor-pointer shrink-0"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  disabled={savingBrandKit}
+                  onClick={handleSaveBrandKit}
+                  data-testid="editor-save-brandkit-btn"
+                  className="btn-outline w-full !py-1.5 text-[11px]"
+                >
+                  {savingBrandKit ? 'Saving...' : 'Save as Account Brand Kit'}
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Usage & Download Entitlement */}

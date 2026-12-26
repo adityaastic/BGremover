@@ -15,6 +15,24 @@ const UserSchema = new mongoose.Schema(
     billableAmountUsd: { type: String, default: '0.00' },
     resetPasswordTokenHash: { type: String, default: '' },
     resetPasswordExpiresAt: { type: Date, default: null },
+    branding: {
+      enabled: { type: Boolean, default: false },
+      logoUrl: { type: String, default: '' },
+      logoStoredName: { type: String, default: '' },
+      logoStorageProvider: { type: String, default: '' },
+      logoPosition: {
+        type: String,
+        enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+        default: 'top-left',
+      },
+      logoScale: { type: Number, default: 18 }, // % of canvas width
+      logoOpacity: { type: Number, default: 95 },
+      bannerEnabled: { type: Boolean, default: false },
+      dealershipName: { type: String, default: '', trim: true, maxlength: 80 },
+      website: { type: String, default: '', trim: true, maxlength: 100 },
+      phone: { type: String, default: '', trim: true, maxlength: 40 },
+      accentColor: { type: String, default: '#0F172A', trim: true, maxlength: 16 },
+    },
     lastLoginAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'Users' }

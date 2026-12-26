@@ -168,6 +168,9 @@ export default function DashboardClient({ initialUser, initialProjects, storyBan
               )}
               {uploading ? 'Removing Background...' : 'Upload Image'}
             </button>
+            <Link href="/bulk" className="btn-outline" data-testid="dashboard-bulk-link">
+              Bulk Studio
+            </Link>
             <Link href="/profile" className="btn-outline">
               <User className="w-4 h-4" />
               Profile

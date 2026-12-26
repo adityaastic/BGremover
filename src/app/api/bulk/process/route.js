@@ -1,0 +1,231 @@
+import { NextResponse } from 'next/server';
+import path from 'path';
+import Decimal from 'decimal.js';
+import connectDB from '@/lib/db';
+import { User, Project, UploadedFile } from '@/models';
+import {
+  requireCustomer,
+  FREE_IMAGE_LIMIT,
+  PRICE_PER_IMAGE_USD,
+  formatUsageSummary,
+  isUnlimitedFreeEmail,
+  normalizeBranding,
+} from '@/lib/customer-auth';
+import { getExtension, persistFileBuffer } from '@/lib/storage';
+import { removeBackgroundLocal } from '@/lib/bg-remover';
+import { compositeVehicleImage } from '@/lib/compositor';
+import { checkRateLimit, verifySameOrigin, safeErrorMessage } from '@/lib/security';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
+
+const ALLOWED_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+const MAX_BYTES = 25 * 1024 * 1024;
+
+export async function POST(request) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
+  }
+
+  const auth = await requireCustomer();
+  if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const rl = checkRateLimit(request, { key: 'bulk_process', limit: 60, windowMs: 15 * 60 * 1000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Rate limit reached for bulk processing. Please wait a few minutes.' },
+      { status: 429, headers: rl.headers }
+    );
+  }
+
+  try {
+    const formData = await request.formData();
+    const file = formData.get('image') || formData.get('file');
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      return NextResponse.json({ error: 'Missing vehicle image file.' }, { status: 400 });
+    }
+
+    const ext = getExtension(file.name);
+    if (!ALLOWED_EXTS.includes(ext)) {
+      return NextResponse.json({ error: 'Unsupported format. Use JPG, PNG, or WEBP.' }, { status: 400 });
+    }
+    if (file.size <= 0 || file.size > MAX_BYTES) {
+      return NextResponse.json({ error: 'File must be under 25 MB.' }, { status: 400 });
+    }
+
+    const vehicleType = String(formData.get('vehicleType') || 'car').toLowerCase() === 'bike' ? 'bike' : 'car';
+    const backgroundType = ['transparent', 'preset', 'custom'].includes(String(formData.get('backgroundType')))
+      ? String(formData.get('backgroundType'))
+      : 'preset';
+    const backgroundId = String(formData.get('backgroundId') || 'kia-lallier-vimont').slice(0, 80);
+    const customBackgroundUrl = String(formData.get('customBackgroundUrl') || '').slice(0, 1000);
+    const batchId = String(formData.get('batchId') || `batch_${Date.now()}`).slice(0, 64);
+    const jobId = String(formData.get('jobId') || '').slice(0, 64);
+    const requestedFormat = String(formData.get('format') || 'jpeg') === 'png' ? 'png' : 'jpeg';
+
+    let transform = { x: 0, y: 0, scale: 0.85, flipX: false };
+    try {
+      const parsedT = JSON.parse(String(formData.get('transform') || '{}'));
+      transform = {
+        x: Math.max(-0.5, Math.min(0.5, Number(parsedT.x ?? 0))),
+        y: Math.max(-0.5, Math.min(0.5, Number(parsedT.y ?? 0))),
+        scale: Math.max(0.25, Math.min(1.6, Number(parsedT.scale ?? 0.85))),
+        flipX: Boolean(parsedT.flipX),
+      };
+    } catch {}
+
+    let realism = { shadowIntensity: 75, reflectionIntensity: 35, matchLighting: true };
+    try {
+      const parsedR = JSON.parse(String(formData.get('realism') || '{}'));
+      realism = {
+        shadowIntensity: Math.max(0, Math.min(100, Number(parsedR.shadowIntensity ?? 75))),
+        reflectionIntensity: Math.max(0, Math.min(100, Number(parsedR.reflectionIntensity ?? 35))),
+        matchLighting: parsedR.matchLighting !== false,
+      };
+    } catch {}
+
+    let branding = normalizeBranding(auth.user.branding);
+    const rawBranding = formData.get('branding');
+    if (rawBranding) {
+      try {
+        branding = normalizeBranding(JSON.parse(String(rawBranding)));
+      } catch {}
+    }
+
+    const inputBuffer = Buffer.from(await file.arrayBuffer());
+
+    // 1. Persist original
+    const originalStored = await persistFileBuffer({
+      buffer: inputBuffer,
+      originalName: file.name,
+      mimeType: file.type || 'image/jpeg',
+      folder: 'autocut-originals',
+    });
+
+    // 2. Run Three-Layer Local AI Background Removal
+    const aiResult = await removeBackgroundLocal(inputBuffer, { jobId });
+
+    const baseName =
+      path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'vehicle';
+    const cutoutStored = await persistFileBuffer({
+      buffer: aiResult.pngBuffer,
+      originalName: `${baseName}_cutout.png`,
+      mimeType: 'image/png',
+      folder: 'autocut-cutouts',
+    });
+
+    await connectDB();
+    const userDoc = await User.findById(auth.user.id);
+    if (!userDoc) return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+
+    const unlimited = isUnlimitedFreeEmail(userDoc.email);
+    const isFreeQuota = unlimited || Number(userDoc.freeImagesUsed || 0) < FREE_IMAGE_LIMIT;
+    const unitCostUsd = isFreeQuota ? '0.00' : PRICE_PER_IMAGE_USD;
+
+    if (unlimited) {
+      userDoc.billableImagesCount = 0;
+      userDoc.billableAmountUsd = '0.00';
+    } else if (isFreeQuota) {
+      userDoc.freeImagesUsed = Number(userDoc.freeImagesUsed || 0) + 1;
+    } else {
+      userDoc.billableImagesCount = Number(userDoc.billableImagesCount || 0) + 1;
+      userDoc.billableAmountUsd = new Decimal(userDoc.billableImagesCount)
+        .mul(PRICE_PER_IMAGE_USD)
+        .toFixed(2);
+    }
+    userDoc.totalImagesProcessed = Number(userDoc.totalImagesProcessed || 0) + 1;
+    await userDoc.save();
+
+    // 3. Render consistent showroom composite with shared realism, scale & custom branding
+    const exportQuality = unlimited || !isFreeQuota ? 'hd' : '500kb';
+    const rendered = await compositeVehicleImage({
+      cutoutUrl: cutoutStored.url,
+      backgroundType,
+      backgroundId,
+      customBackgroundUrl,
+      transform,
+      realism,
+      branding,
+      quality: exportQuality,
+      format: backgroundType === 'transparent' ? 'png' : requestedFormat,
+    });
+
+    const finalStored = await persistFileBuffer({
+      buffer: rendered.buffer,
+      originalName: `${baseName}_final.${rendered.ext}`,
+      mimeType: rendered.mimeType,
+      folder: 'autocut-finals',
+    });
+
+    await UploadedFile.create({
+      originalName: file.name.slice(0, 200),
+      storedName: finalStored.storedName,
+      mimeType: rendered.mimeType,
+      sizeBytes: finalStored.sizeBytes,
+      sha256: finalStored.sha256,
+      storageProvider: finalStored.provider,
+      url: finalStored.url,
+      entityType: 'general',
+      uploadedByEmail: userDoc.email,
+    }).catch(() => {});
+
+    const projectDoc = await Project.create({
+      userId: userDoc._id,
+      name: `${vehicleType === 'bike' ? 'Bike' : 'Car'} — ${path.basename(file.name, ext).slice(0, 40)}`,
+      status: 'working',
+      vehicleType,
+      batchId,
+      originalUrl: originalStored.url,
+      originalStoredName: originalStored.storedName,
+      originalStorageProvider: originalStored.provider,
+      cutoutUrl: cutoutStored.url,
+      cutoutStoredName: cutoutStored.storedName,
+      cutoutStorageProvider: cutoutStored.provider,
+      finalUrl: finalStored.url,
+      finalStoredName: finalStored.storedName,
+      finalStorageProvider: finalStored.provider,
+      backgroundType,
+      backgroundId,
+      customBackgroundUrl,
+      transform,
+      realism,
+      branding,
+      width: rendered.width,
+      height: rendered.height,
+      isFreeQuota,
+      unitCostUsd,
+      processingMs: aiResult.processingMs,
+      modelUsed: aiResult.modelId,
+    });
+
+    return NextResponse.json(
+      {
+        ok: true,
+        project: {
+          id: String(projectDoc._id),
+          name: projectDoc.name,
+          status: projectDoc.status,
+          vehicleType: projectDoc.vehicleType,
+          batchId: projectDoc.batchId,
+          originalUrl: projectDoc.originalUrl,
+          cutoutUrl: projectDoc.cutoutUrl,
+          finalUrl: projectDoc.finalUrl,
+          width: projectDoc.width,
+          height: projectDoc.height,
+          quality: exportQuality,
+          fileBytes: rendered.buffer.length,
+          processingMs: aiResult.processingMs,
+          layer2Mode: aiResult.layer2?.mode || 'hard-edge-refinement',
+        },
+        usage: formatUsageSummary(userDoc),
+      },
+      { status: 201, headers: rl.headers }
+    );
+  } catch (err) {
+    console.error('Bulk process error:', err);
+    return NextResponse.json(
+      { error: safeErrorMessage(err, 'Bulk image processing failed.') },
+      { status: 500 }
+    );
+  }
+}

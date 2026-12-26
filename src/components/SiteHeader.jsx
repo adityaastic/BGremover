@@ -40,6 +40,7 @@ export default function SiteHeader({ initialUser = null }) {
     ? [
         { href: '/dashboard', label: 'Dashboard' },
         { href: '/editor', label: 'Editor' },
+        { href: '/bulk', label: 'Bulk Studio' },
         { href: '/projects', label: 'My Projects' },
         { href: '/profile', label: 'Profile' },
         { href: '/contact', label: 'Contact' },

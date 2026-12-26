@@ -77,6 +77,26 @@ export function formatUsageSummary(user) {
   };
 }
 
+export function normalizeBranding(b = null) {
+  const src = b && typeof b === 'object' ? b : {};
+  const validPos = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const hex = typeof src.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(src.accentColor.trim())
+    ? src.accentColor.trim()
+    : '#0F172A';
+  return {
+    enabled: Boolean(src.enabled),
+    logoUrl: typeof src.logoUrl === 'string' ? src.logoUrl.trim().slice(0, 600) : '',
+    logoPosition: validPos.includes(src.logoPosition) ? src.logoPosition : 'top-left',
+    logoScale: Math.max(8, Math.min(35, Number(src.logoScale ?? 18))),
+    logoOpacity: Math.max(30, Math.min(100, Number(src.logoOpacity ?? 95))),
+    bannerEnabled: Boolean(src.bannerEnabled),
+    dealershipName: typeof src.dealershipName === 'string' ? src.dealershipName.trim().slice(0, 80) : '',
+    website: typeof src.website === 'string' ? src.website.trim().slice(0, 100) : '',
+    phone: typeof src.phone === 'string' ? src.phone.trim().slice(0, 40) : '',
+    accentColor: hex,
+  };
+}
+
 export function serializeUser(user) {
   return {
     id: String(user._id),
@@ -85,6 +105,7 @@ export function serializeUser(user) {
     company: user.company || '',
     phone: user.phone || '',
     country: user.country || '',
+    branding: normalizeBranding(user.branding),
     createdAt: user.createdAt,
     usage: formatUsageSummary(user),
   };
