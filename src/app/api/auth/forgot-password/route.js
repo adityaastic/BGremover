@@ -10,6 +10,34 @@ const forgotSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address.').max(180),
 });
 
+function resolvePublicBaseUrl(request) {
+  // 1. Prefer live production origin / proxy headers (already verified by verifySameOrigin)
+  const originHeader = (request.headers.get('origin') || '').trim();
+  if (originHeader && /^https?:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(originHeader)) {
+    return originHeader.replace(/\/$/, '');
+  }
+
+  const forwardedHost = (
+    request.headers.get('x-forwarded-host') ||
+    request.headers.get('host') ||
+    ''
+  )
+    .split(',')[0]
+    .trim();
+  const forwardedProto = (request.headers.get('x-forwarded-proto') || 'https')
+    .split(',')[0]
+    .trim();
+  if (forwardedHost && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost)) {
+    return `${forwardedProto}://${forwardedHost}`.replace(/\/$/, '');
+  }
+
+  // 2. Configured NEXT_PUBLIC_SITE_URL (if non-localhost or local dev)
+  const envUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim();
+  if (envUrl) return envUrl.replace(/\/$/, '');
+
+  return originHeader ? originHeader.replace(/\/$/, '') : 'http://localhost:3000';
+}
+
 export async function POST(request) {
   if (!verifySameOrigin(request)) {
     return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
@@ -43,7 +71,7 @@ export async function POST(request) {
       user.resetPasswordExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
       await user.save();
 
-      const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
+      const siteUrl = resolvePublicBaseUrl(request);
       const resetUrl = `${siteUrl}/reset-password?token=${raw}`;
 
       await sendTransactionalEmail({
