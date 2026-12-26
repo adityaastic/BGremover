@@ -22,11 +22,12 @@ const UserSchema = new mongoose.Schema(
       logoStorageProvider: { type: String, default: '' },
       logoPosition: {
         type: String,
-        enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+        enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center'],
         default: 'top-left',
       },
-      logoScale: { type: Number, default: 18 }, // % of canvas width
+      logoScale: { type: Number, default: 18 },
       logoOpacity: { type: Number, default: 95 },
+      customText: { type: String, default: '', trim: true, maxlength: 80 },
       bannerEnabled: { type: Boolean, default: false },
       dealershipName: { type: String, default: '', trim: true, maxlength: 80 },
       website: { type: String, default: '', trim: true, maxlength: 100 },

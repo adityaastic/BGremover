@@ -54,16 +54,21 @@ export async function POST(request) {
     }
 
     const vehicleType = String(formData.get('vehicleType') || 'car').toLowerCase() === 'bike' ? 'bike' : 'car';
-    const backgroundType = ['transparent', 'preset', 'custom'].includes(String(formData.get('backgroundType')))
+    const backgroundType = ['transparent', 'preset', 'solid', 'custom'].includes(String(formData.get('backgroundType')))
       ? String(formData.get('backgroundType'))
       : 'preset';
     const backgroundId = String(formData.get('backgroundId') || 'kia-lallier-vimont').slice(0, 80);
+    const bgColor = String(formData.get('bgColor') || '#FFFFFF').slice(0, 16);
     const customBackgroundUrl = String(formData.get('customBackgroundUrl') || '').slice(0, 1000);
     const batchId = String(formData.get('batchId') || `batch_${Date.now()}`).slice(0, 64);
     const jobId = String(formData.get('jobId') || '').slice(0, 64);
-    const requestedFormat = String(formData.get('format') || 'jpeg') === 'png' ? 'png' : 'jpeg';
+    const rawFmt = String(formData.get('format') || 'jpeg').toLowerCase();
+    const requestedFormat = ['png', 'webp', 'jpeg'].includes(rawFmt) ? rawFmt : 'jpeg';
+    const outputWidth = Math.max(0, Math.min(4096, Number(formData.get('outputWidth') || 0)));
+    const outputHeight = Math.max(0, Math.min(4096, Number(formData.get('outputHeight') || 0)));
+    const qualityPct = Math.max(50, Math.min(100, Number(formData.get('qualityPct') || 92)));
 
-    let transform = { x: 0, y: 0, scale: 0.85, flipX: false };
+    let transform = { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
     try {
       const parsedT = JSON.parse(String(formData.get('transform') || '{}'));
       transform = {
@@ -71,17 +76,20 @@ export async function POST(request) {
         y: Math.max(-0.5, Math.min(0.5, Number(parsedT.y ?? 0))),
         scale: Math.max(0.25, Math.min(1.6, Number(parsedT.scale ?? 0.85))),
         flipX: Boolean(parsedT.flipX),
+        rotate: Math.max(-180, Math.min(180, Number(parsedT.rotate ?? 0))),
       };
     } catch {}
 
-    let realism = { shadowIntensity: 75, reflectionIntensity: 35, matchLighting: true };
+    let realism = { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true };
     try {
       const parsedR = JSON.parse(String(formData.get('realism') || '{}'));
-      realism = {
-        shadowIntensity: Math.max(0, Math.min(100, Number(parsedR.shadowIntensity ?? 75))),
-        reflectionIntensity: Math.max(0, Math.min(100, Number(parsedR.reflectionIntensity ?? 35))),
-        matchLighting: parsedR.matchLighting !== false,
-      };
+      realism = { ...realism, ...parsedR };
+    } catch {}
+
+    let material = null;
+    try {
+      const parsedM = JSON.parse(String(formData.get('material') || 'null'));
+      if (parsedM && typeof parsedM === 'object') material = parsedM;
     } catch {}
 
     let branding = normalizeBranding(auth.user.branding);
@@ -136,18 +144,23 @@ export async function POST(request) {
     userDoc.totalImagesProcessed = Number(userDoc.totalImagesProcessed || 0) + 1;
     await userDoc.save();
 
-    // 3. Render consistent showroom composite with shared realism, scale & custom branding
+    // 3. Render consistent showroom composite with shared realism, scale, material & custom branding
     const exportQuality = unlimited || !isFreeQuota ? 'hd' : '500kb';
     const rendered = await compositeVehicleImage({
       cutoutUrl: cutoutStored.url,
       backgroundType,
       backgroundId,
+      bgColor,
       customBackgroundUrl,
       transform,
       realism,
+      material,
       branding,
       quality: exportQuality,
-      format: backgroundType === 'transparent' ? 'png' : requestedFormat,
+      format: backgroundType === 'transparent' ? (requestedFormat === 'webp' ? 'webp' : 'png') : requestedFormat,
+      outputWidth,
+      outputHeight,
+      qualityPct,
     });
 
     const finalStored = await persistFileBuffer({

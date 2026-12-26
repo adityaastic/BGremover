@@ -13,8 +13,16 @@ const patchProjectSchema = z.object({
   name: z.string().trim().min(1).max(140).optional(),
   status: z.enum(['working', 'completed']).optional(),
   vehicleType: z.enum(['car', 'bike']).optional(),
-  backgroundType: z.enum(['transparent', 'preset', 'custom']).optional(),
+  backgroundType: z.enum(['transparent', 'preset', 'solid', 'custom']).optional(),
   backgroundId: z.string().max(80).optional(),
+  bgColor: z.string().max(16).optional(),
+  bgTransform: z
+    .object({
+      x: z.coerce.number().min(-0.35).max(0.35).default(0),
+      y: z.coerce.number().min(-0.35).max(0.35).default(0),
+      scale: z.coerce.number().min(1).max(2).default(1),
+    })
+    .optional(),
   customBackgroundUrl: z.string().max(1000).optional(),
   transform: z
     .object({
@@ -22,29 +30,12 @@ const patchProjectSchema = z.object({
       y: z.coerce.number().min(-0.5).max(0.5),
       scale: z.coerce.number().min(0.25).max(1.6),
       flipX: z.boolean().optional().default(false),
+      rotate: z.coerce.number().min(-180).max(180).optional().default(0),
     })
     .optional(),
-  realism: z
-    .object({
-      shadowIntensity: z.coerce.number().min(0).max(100).default(75),
-      reflectionIntensity: z.coerce.number().min(0).max(100).default(35),
-      matchLighting: z.boolean().default(true),
-    })
-    .optional(),
-  branding: z
-    .object({
-      enabled: z.boolean().default(false),
-      logoUrl: z.string().max(600).optional().default(''),
-      logoPosition: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional().default('top-left'),
-      logoScale: z.coerce.number().min(8).max(35).optional().default(18),
-      logoOpacity: z.coerce.number().min(30).max(100).optional().default(95),
-      bannerEnabled: z.boolean().optional().default(false),
-      dealershipName: z.string().max(80).optional().default(''),
-      website: z.string().max(100).optional().default(''),
-      phone: z.string().max(40).optional().default(''),
-      accentColor: z.string().max(16).optional().default('#0F172A'),
-    })
-    .optional(),
+  realism: z.record(z.any()).optional(),
+  material: z.record(z.any()).optional(),
+  branding: z.record(z.any()).optional(),
   renderFinal: z.boolean().optional(),
 });
 
@@ -59,9 +50,12 @@ function serializeProject(p) {
     finalUrl: p.finalUrl || '',
     backgroundType: p.backgroundType || 'transparent',
     backgroundId: p.backgroundId || '',
+    bgColor: p.bgColor || '#FFFFFF',
+    bgTransform: p.bgTransform || { x: 0, y: 0, scale: 1 },
     customBackgroundUrl: p.customBackgroundUrl || '',
-    transform: p.transform || { x: 0, y: 0, scale: 0.85, flipX: false },
-    realism: p.realism || { shadowIntensity: 75, reflectionIntensity: 35, matchLighting: true },
+    transform: p.transform || { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 },
+    realism: p.realism || { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+    material: p.material || null,
     branding: p.branding || null,
     width: p.width || 0,
     height: p.height || 0,
@@ -130,9 +124,12 @@ export async function PATCH(request, context) {
     if (data.vehicleType !== undefined) project.vehicleType = data.vehicleType;
     if (data.backgroundType !== undefined) project.backgroundType = data.backgroundType;
     if (data.backgroundId !== undefined) project.backgroundId = data.backgroundId;
+    if (data.bgColor !== undefined) project.bgColor = data.bgColor;
+    if (data.bgTransform !== undefined) project.bgTransform = data.bgTransform;
     if (data.customBackgroundUrl !== undefined) project.customBackgroundUrl = data.customBackgroundUrl;
     if (data.transform !== undefined) project.transform = data.transform;
     if (data.realism !== undefined) project.realism = data.realism;
+    if (data.material !== undefined) project.material = data.material;
     if (data.branding !== undefined) project.branding = data.branding;
 
     if (data.status !== undefined) {
@@ -146,9 +143,12 @@ export async function PATCH(request, context) {
         cutoutUrl: project.cutoutUrl,
         backgroundType: project.backgroundType,
         backgroundId: project.backgroundId,
+        bgColor: project.bgColor || '#FFFFFF',
+        bgTransform: project.bgTransform || { x: 0, y: 0, scale: 1 },
         customBackgroundUrl: project.customBackgroundUrl,
         transform: project.transform,
-        realism: project.realism || { shadowIntensity: 75, reflectionIntensity: 35, matchLighting: true },
+        realism: project.realism || { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+        material: project.material || null,
         branding: project.branding || auth.user.branding || null,
         quality: auth.user.usage?.isUnlimited || !project.isFreeQuota ? 'hd' : '500kb',
         format: project.backgroundType === 'transparent' ? 'png' : 'jpeg',

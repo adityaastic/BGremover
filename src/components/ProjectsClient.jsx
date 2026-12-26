@@ -17,6 +17,7 @@ import {
   Bike,
   Check,
   X,
+  Copy,
 } from 'lucide-react';
 import { useToast } from './ToastProvider';
 
@@ -34,6 +35,7 @@ export default function ProjectsClient({ initialProjects, isUnlimited = false })
   const [showCreate, setShowCreate] = useState(false);
   const [renamingId, setRenamingId] = useState(null);
   const [renameValue, setRenameValue] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   const working = projects.filter((p) => p.status === 'working');
@@ -150,6 +152,22 @@ export default function ProjectsClient({ initialProjects, isUnlimited = false })
     }
   };
 
+  const handleDuplicate = async (id) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/projects/${id}/duplicate`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Duplicate failed.');
+      setProjects((prev) => [data.project, ...prev]);
+      setFolder('working');
+      toast({ title: 'Project duplicated' });
+    } catch (err) {
+      toast({ title: 'Error', description: err.message, variant: 'error' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (id) => {
     setBusyId(id);
     try {
@@ -157,6 +175,7 @@ export default function ProjectsClient({ initialProjects, isUnlimited = false })
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Delete failed.');
       setProjects((prev) => prev.filter((p) => p.id !== id));
+      setConfirmDeleteId(null);
       toast({ title: 'Project deleted' });
     } catch (err) {
       toast({ title: 'Error', description: err.message, variant: 'error' });
@@ -411,12 +430,44 @@ export default function ProjectsClient({ initialProjects, isUnlimited = false })
                     <button
                       type="button"
                       disabled={busyId === project.id}
-                      onClick={() => handleDelete(project.id)}
-                      title="Delete project"
-                      className="btn-outline !py-1.5 !px-2.5 text-xs hover:!border-red-300 hover:!text-red-600"
+                      onClick={() => handleDuplicate(project.id)}
+                      title="Duplicate project"
+                      className="btn-outline !py-1.5 !px-2.5 text-xs"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5" />
                     </button>
+
+                    {confirmDeleteId === project.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyId === project.id}
+                          onClick={() => handleDelete(project.id)}
+                          data-testid="confirm-delete-project-btn"
+                          className="px-2 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-semibold"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="p-1.5 rounded-lg border border-gray-200 text-text-secondary"
+                          aria-label="Cancel delete"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === project.id}
+                        onClick={() => setConfirmDeleteId(project.id)}
+                        title="Delete project"
+                        className="btn-outline !py-1.5 !px-2.5 text-xs hover:!border-red-300 hover:!text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -37,6 +37,7 @@ export async function PUT(request) {
           'branding.logoPosition': cleaned.logoPosition,
           'branding.logoScale': cleaned.logoScale,
           'branding.logoOpacity': cleaned.logoOpacity,
+          'branding.customText': cleaned.customText,
           'branding.bannerEnabled': cleaned.bannerEnabled,
           'branding.dealershipName': cleaned.dealershipName,
           'branding.website': cleaned.website,

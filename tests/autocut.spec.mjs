@@ -278,10 +278,11 @@ test.describe.serial('AutoCut Studio — Complete Production E2E Suite', () => {
     ]);
     await expect(page.locator('body')).toContainText('Porsche 911 GT3 RS');
 
-    // Delete the renamed test project
+    // Delete the renamed test project (with confirmation safeguard)
+    await stableCard.getByTitle('Delete project').click();
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/projects/') && r.request().method() === 'DELETE' && r.status() === 200),
-      stableCard.getByTitle('Delete project').click(),
+      stableCard.getByTestId('confirm-delete-project-btn').click(),
     ]);
     await expect(page.locator('body')).not.toContainText('Porsche 911 GT3 RS');
 

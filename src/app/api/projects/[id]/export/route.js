@@ -10,8 +10,16 @@ import { isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/secur
 export const dynamic = 'force-dynamic';
 
 const exportSchema = z.object({
-  backgroundType: z.enum(['transparent', 'preset', 'custom']).optional(),
+  backgroundType: z.enum(['transparent', 'preset', 'solid', 'custom']).optional(),
   backgroundId: z.string().max(80).optional(),
+  bgColor: z.string().max(16).optional(),
+  bgTransform: z
+    .object({
+      x: z.coerce.number().min(-0.35).max(0.35).default(0),
+      y: z.coerce.number().min(-0.35).max(0.35).default(0),
+      scale: z.coerce.number().min(1).max(2).default(1),
+    })
+    .optional(),
   customBackgroundUrl: z.string().max(1000).optional(),
   transform: z
     .object({
@@ -19,22 +27,47 @@ const exportSchema = z.object({
       y: z.coerce.number().min(-0.5).max(0.5),
       scale: z.coerce.number().min(0.25).max(1.6),
       flipX: z.boolean().optional().default(false),
+      rotate: z.coerce.number().min(-180).max(180).optional().default(0),
     })
     .optional(),
   realism: z
     .object({
-      shadowIntensity: z.coerce.number().min(0).max(100).default(75),
-      reflectionIntensity: z.coerce.number().min(0).max(100).default(35),
-      matchLighting: z.boolean().default(true),
+      shadowPreset: z.string().max(24).optional(),
+      shadowIntensity: z.coerce.number().min(0).max(100).optional(),
+      shadowBlur: z.coerce.number().min(0).max(40).optional(),
+      shadowSize: z.coerce.number().min(60).max(150).optional(),
+      shadowDistance: z.coerce.number().min(-15).max(25).optional(),
+      shadowDirection: z.coerce.number().min(-60).max(60).optional(),
+      reflectionPreset: z.string().max(24).optional(),
+      reflectionIntensity: z.coerce.number().min(0).max(100).optional(),
+      reflectionBlur: z.coerce.number().min(1).max(12).optional(),
+      reflectionFade: z.coerce.number().min(20).max(100).optional(),
+      reflectionOffset: z.coerce.number().min(-15).max(20).optional(),
+      matchLighting: z.boolean().optional(),
+    })
+    .optional(),
+  material: z
+    .object({
+      mode: z.enum(['opaque', 'glass', 'chrome']).optional().default('opaque'),
+      transparencyStrength: z.coerce.number().min(0).max(85).optional(),
+      backgroundVisibility: z.coerce.number().min(0).max(90).optional(),
+      reflectionStrength: z.coerce.number().min(0).max(100).optional(),
+      backgroundBlending: z.coerce.number().min(0).max(70).optional(),
+      preserveOriginalReflections: z.boolean().optional(),
+      edgeFeather: z.coerce.number().min(0).max(6).optional(),
+      maskShift: z.coerce.number().min(-3).max(3).optional(),
+      haloRemoval: z.coerce.number().min(0).max(100).optional(),
+      materialMaskUrl: z.string().max(800).optional(),
     })
     .optional(),
   branding: z
     .object({
       enabled: z.boolean().default(false),
       logoUrl: z.string().max(600).optional().default(''),
-      logoPosition: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional().default('top-left'),
+      logoPosition: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).optional().default('top-left'),
       logoScale: z.coerce.number().min(8).max(35).optional().default(18),
-      logoOpacity: z.coerce.number().min(30).max(100).optional().default(95),
+      logoOpacity: z.coerce.number().min(25).max(100).optional().default(95),
+      customText: z.string().max(80).optional().default(''),
       bannerEnabled: z.boolean().optional().default(false),
       dealershipName: z.string().max(80).optional().default(''),
       website: z.string().max(100).optional().default(''),
@@ -43,7 +76,10 @@ const exportSchema = z.object({
     })
     .optional(),
   quality: z.enum(['500kb', 'hd']).default('500kb'),
-  format: z.enum(['png', 'jpeg']).default('png'),
+  format: z.enum(['png', 'jpeg', 'webp']).default('png'),
+  outputWidth: z.coerce.number().min(0).max(4096).optional().default(0),
+  outputHeight: z.coerce.number().min(0).max(4096).optional().default(0),
+  qualityPct: z.coerce.number().min(50).max(100).optional().default(92),
   saveFinal: z.boolean().optional().default(true),
 });
 
@@ -101,33 +137,45 @@ export async function POST(request, context) {
 
     const bgType = opts.backgroundType ?? project.backgroundType ?? 'transparent';
     const bgId = opts.backgroundId ?? project.backgroundId ?? '';
+    const bgColor = opts.bgColor ?? project.bgColor ?? '#FFFFFF';
+    const bgTransform = opts.bgTransform ?? project.bgTransform ?? { x: 0, y: 0, scale: 1 };
     const customBg = opts.customBackgroundUrl ?? project.customBackgroundUrl ?? '';
-    const transform = opts.transform ?? project.transform ?? { x: 0, y: 0, scale: 0.85, flipX: false };
+    const transform = opts.transform ?? project.transform ?? { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
     const realism = opts.realism ?? project.realism ?? {
       shadowIntensity: 75,
-      reflectionIntensity: 35,
+      reflectionIntensity: 30,
       matchLighting: true,
     };
+    const material = opts.material ?? project.material ?? null;
     const branding = opts.branding ?? project.branding ?? auth.user.branding ?? null;
 
     const rendered = await compositeVehicleImage({
       cutoutUrl: project.cutoutUrl,
       backgroundType: bgType,
       backgroundId: bgId,
+      bgColor,
+      bgTransform,
       customBackgroundUrl: customBg,
       transform,
       realism,
+      material,
       branding,
       quality: opts.quality,
-      format: bgType === 'transparent' ? 'png' : opts.format,
+      format: bgType === 'transparent' ? (opts.format === 'webp' ? 'webp' : 'png') : opts.format,
+      outputWidth: opts.outputWidth,
+      outputHeight: opts.outputHeight,
+      qualityPct: opts.qualityPct,
     });
 
     if (opts.saveFinal) {
       project.backgroundType = bgType;
       project.backgroundId = bgId;
+      project.bgColor = bgColor;
+      project.bgTransform = bgTransform;
       project.customBackgroundUrl = customBg;
       project.transform = transform;
       project.realism = realism;
+      if (material) project.material = material;
       if (branding) project.branding = branding;
       const storedFinal = await persistFileBuffer({
         buffer: rendered.buffer,

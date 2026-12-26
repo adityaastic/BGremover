@@ -8,6 +8,8 @@ import {
   Car,
   Bike,
   Play,
+  Pause,
+  RotateCcw,
   Download,
   Trash2,
   CheckCircle2,
@@ -18,12 +20,27 @@ import {
   BadgeCheck,
   ImagePlus,
   FlipHorizontal2,
+  ArrowLeft,
+  ArrowRight,
+  SlidersHorizontal,
+  CheckSquare,
+  Square,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import {
   BUILTIN_BACKGROUNDS,
   BACKGROUND_CATEGORIES,
   getBuiltinBackgroundById,
 } from '@/lib/backgrounds';
+import {
+  SHADOW_PRESETS,
+  REFLECTION_PRESETS,
+  SOLID_BACKGROUNDS,
+  EXPORT_SIZE_PRESETS,
+  DEFAULT_REALISM,
+  getSolidBackgroundById,
+} from '@/lib/studio-presets';
 import { useToast } from './ToastProvider';
 
 const MAX_BATCH_FILES = 20;
@@ -31,23 +48,22 @@ const MAX_BATCH_FILES = 20;
 export default function BulkStudioClient({ initialUser }) {
   const { toast } = useToast();
   const filesInputRef = useRef(null);
+  const replaceInputRef = useRef(null);
   const customBgInputRef = useRef(null);
   const logoInputRef = useRef(null);
+  const pausedRef = useRef(false);
 
   const [usage, setUsage] = useState(initialUser.usage);
   const [vehicleType, setVehicleType] = useState('car');
   const [bgType, setBgType] = useState('preset');
   const [bgId, setBgId] = useState('kia-lallier-vimont');
+  const [bgColor, setBgColor] = useState('#FFFFFF');
   const [bgCategory, setBgCategory] = useState('Dealership');
   const [customBgUrl, setCustomBgUrl] = useState('');
   const [uploadingBg, setUploadingBg] = useState(false);
 
-  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.85, flipX: false });
-  const [realism, setRealism] = useState({
-    shadowIntensity: 75,
-    reflectionIntensity: 35,
-    matchLighting: true,
-  });
+  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
+  const [realism, setRealism] = useState({ ...DEFAULT_REALISM });
   const [branding, setBranding] = useState(
     initialUser?.branding || {
       enabled: false,
@@ -55,6 +71,7 @@ export default function BulkStudioClient({ initialUser }) {
       logoPosition: 'top-left',
       logoScale: 18,
       logoOpacity: 95,
+      customText: '',
       bannerEnabled: false,
       dealershipName: initialUser?.company || '',
       website: '',
@@ -63,21 +80,28 @@ export default function BulkStudioClient({ initialUser }) {
     }
   );
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [sizePreset, setSizePreset] = useState('original');
   const [format, setFormat] = useState('jpeg');
+  const [qualityPct, setQualityPct] = useState(92);
 
   const [items, setItems] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [replaceTargetId, setReplaceTargetId] = useState(null);
+  const [overrideItemId, setOverrideItemId] = useState(null);
   const [running, setRunning] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
 
   const activePreset = bgType === 'preset' ? getBuiltinBackgroundById(bgId) : null;
+  const activeSolid = bgType === 'solid' ? getSolidBackgroundById(bgId) : null;
   const completedItems = items.filter((it) => it.status === 'done' && it.project?.id);
+  const failedItems = items.filter((it) => it.status === 'error');
+  const overrideItem = items.find((it) => it.localId === overrideItemId) || null;
 
   const addFiles = (fileList) => {
-    const incoming = Array.from(fileList || []).filter((f) =>
-      /\.(jpe?g|png|webp)$/i.test(f.name)
-    );
+    const incoming = Array.from(fileList || []).filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name));
     if (incoming.length === 0) {
-      toast({ title: 'No valid images', description: 'Select JPG, PNG, or WEBP files.', variant: 'error' });
+      toast({ title: 'No valid images', description: 'Select JPG, PNG, or WebP files.', variant: 'error' });
       return;
     }
 
@@ -88,19 +112,78 @@ export default function BulkStudioClient({ initialUser }) {
         file,
         name: file.name,
         previewUrl: URL.createObjectURL(file),
-        status: 'queued', // 'queued' | 'processing' | 'done' | 'error'
+        status: 'queued',
         percent: 0,
-        detail: 'Waiting in batch queue',
+        detail: 'Ready in queue',
         project: null,
         error: '',
+        overrideTransform: null, // per-image position/scale override
       }));
       if (incoming.length > remainingSlots) {
-        toast({
-          title: `Maximum ${MAX_BATCH_FILES} images per batch`,
-          description: `Added ${picked.length} images.`,
-        });
+        toast({ title: `Maximum ${MAX_BATCH_FILES} images per batch`, description: `Added ${picked.length} images.` });
       }
       return [...prev, ...picked];
+    });
+  };
+
+  const handleReplaceFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !replaceTargetId) return;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.localId === replaceTargetId
+          ? {
+              ...it,
+              file,
+              name: file.name,
+              previewUrl: URL.createObjectURL(file),
+              status: 'queued',
+              percent: 0,
+              detail: 'Replaced — ready to process',
+              project: null,
+              error: '',
+            }
+          : it
+      )
+    );
+    setReplaceTargetId(null);
+    toast({ title: 'Image replaced in queue' });
+  };
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === items.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((i) => i.localId)));
+    }
+  };
+
+  const removeSelected = () => {
+    if (running || selectedIds.size === 0) return;
+    setItems((prev) => prev.filter((it) => !selectedIds.has(it.localId)));
+    setSelectedIds(new Set());
+    toast({ title: 'Removed selected images' });
+  };
+
+  const moveItem = (idx, dir) => {
+    if (running) return;
+    const target = idx + dir;
+    if (target < 0 || target >= items.length) return;
+    setItems((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(target, 0, moved);
+      return copy;
     });
   };
 
@@ -118,7 +201,7 @@ export default function BulkStudioClient({ initialUser }) {
       setCustomBgUrl(data.background.url);
       setBgType('custom');
       setBgId('');
-      toast({ title: 'Custom batch background ready' });
+      toast({ title: 'Custom background ready' });
     } catch (err) {
       toast({ title: 'Background upload failed', description: err.message, variant: 'error' });
     } finally {
@@ -138,7 +221,7 @@ export default function BulkStudioClient({ initialUser }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Logo upload failed.');
       setBranding((prev) => ({ ...prev, enabled: true, logoUrl: data.logoUrl }));
-      toast({ title: 'Dealership logo uploaded' });
+      toast({ title: 'Logo added for batch' });
     } catch (err) {
       toast({ title: 'Logo upload failed', description: err.message, variant: 'error' });
     } finally {
@@ -149,25 +232,47 @@ export default function BulkStudioClient({ initialUser }) {
   const removeItem = (localId) => {
     if (running) return;
     setItems((prev) => prev.filter((it) => it.localId !== localId));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(localId);
+      return next;
+    });
   };
 
-  const runBatch = async () => {
-    const pending = items.filter((it) => it.status === 'queued' || it.status === 'error');
+  const getExportDims = () => {
+    const sp = EXPORT_SIZE_PRESETS.find((p) => p.id === sizePreset);
+    return sp && sp.width > 0 ? { w: sp.width, h: sp.height } : { w: 0, h: 0 };
+  };
+
+  const runBatch = async (onlyFailed = false) => {
+    const pending = items.filter((it) =>
+      onlyFailed ? it.status === 'error' : it.status === 'queued' || it.status === 'error'
+    );
     if (pending.length === 0) {
-      toast({ title: 'Add images first', variant: 'error' });
+      toast({ title: 'No queued images to process', variant: 'error' });
       return;
     }
 
+    pausedRef.current = false;
+    setPaused(false);
     setRunning(true);
     const batchId = `batch_${Date.now()}`;
+    const { w: outputWidth, h: outputHeight } = getExportDims();
     let okCount = 0;
 
     for (const item of pending) {
+      if (pausedRef.current) {
+        toast({ title: 'Batch paused', description: 'Click Resume Batch to continue remaining images.' });
+        break;
+      }
+
       const jobId = `bulk_${item.localId}`;
+      const effectiveTransform = item.overrideTransform || transform;
+
       setItems((prev) =>
         prev.map((x) =>
           x.localId === item.localId
-            ? { ...x, status: 'processing', percent: 8, detail: 'Starting 3-layer local AI...', error: '' }
+            ? { ...x, status: 'processing', percent: 8, detail: 'Creating image...', error: '' }
             : x
         )
       );
@@ -186,7 +291,7 @@ export default function BulkStudioClient({ initialUser }) {
                   ? {
                       ...x,
                       percent: Number(pdata.progress.percent || 15),
-                      detail: pdata.progress.detail || 'Processing...',
+                      detail: pdata.progress.detail || 'Creating image...',
                     }
                   : x
               )
@@ -201,11 +306,15 @@ export default function BulkStudioClient({ initialUser }) {
         fd.append('vehicleType', vehicleType);
         fd.append('backgroundType', bgType);
         fd.append('backgroundId', bgId);
+        fd.append('bgColor', bgColor);
         fd.append('customBackgroundUrl', customBgUrl);
-        fd.append('transform', JSON.stringify(transform));
+        fd.append('transform', JSON.stringify(effectiveTransform));
         fd.append('realism', JSON.stringify(realism));
         fd.append('branding', JSON.stringify(branding));
         fd.append('format', format);
+        fd.append('outputWidth', String(outputWidth));
+        fd.append('outputHeight', String(outputHeight));
+        fd.append('qualityPct', String(qualityPct));
         fd.append('batchId', batchId);
         fd.append('jobId', jobId);
 
@@ -243,10 +352,18 @@ export default function BulkStudioClient({ initialUser }) {
     }
 
     setRunning(false);
-    toast({
-      title: `Batch complete (${okCount}/${pending.length})`,
-      description: 'All processed vehicles are saved to Working Projects and ready for ZIP download.',
-    });
+    if (!pausedRef.current) {
+      toast({
+        title: `Created ${okCount}/${pending.length} images`,
+        description: 'All finished images are saved and ready for ZIP export.',
+      });
+    }
+  };
+
+  const handlePause = () => {
+    pausedRef.current = true;
+    setPaused(true);
+    toast({ title: 'Pausing after current image...' });
   };
 
   const handleDownloadZip = async () => {
@@ -261,18 +378,18 @@ export default function BulkStudioClient({ initialUser }) {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'ZIP download failed.');
+        throw new Error(errData.error || 'ZIP export failed.');
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `tsw_auto_ai_batch_${ids.length}_vehicles.zip`;
+      a.download = `tsw_auto_ai_batch_${ids.length}_images.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast({ title: `Downloaded ZIP (${ids.length} images)` });
+      toast({ title: `ZIP created (${ids.length} images)` });
     } catch (err) {
       toast({ title: 'ZIP error', description: err.message, variant: 'error' });
     } finally {
@@ -295,6 +412,13 @@ export default function BulkStudioClient({ initialUser }) {
         data-testid="bulk-files-input"
       />
       <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={handleReplaceFile}
+        className="hidden"
+      />
+      <input
         ref={customBgInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
@@ -313,12 +437,12 @@ export default function BulkStudioClient({ initialUser }) {
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="section-label">Consistent Bulk Dealership Pipeline</p>
+            <p className="section-label">Consistent Bulk Workspace</p>
             <h1 className="font-display font-bold text-2xl sm:text-3xl text-text-primary">
-              Bulk Batch Studio
+              Bulk Studio
             </h1>
             <p className="text-xs sm:text-sm text-text-secondary mt-0.5">
-              Apply the exact same showroom backdrop, scale, natural floor shadows, reflections, and dealership branding across up to {MAX_BATCH_FILES} vehicles in one run.
+              Apply one background, shadow, reflection, and company branding consistently across up to {MAX_BATCH_FILES} images — with per-image overrides when needed.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -335,39 +459,30 @@ export default function BulkStudioClient({ initialUser }) {
                 data-testid="bulk-download-zip-btn"
                 className="btn-primary !py-2 text-xs"
               >
-                {downloadingZip ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
+                {downloadingZip ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 Download All as ZIP ({completedItems.length})
               </button>
             ) : null}
           </div>
         </div>
 
-        {/* Main 2-Column Bulk Workspace */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* LEFT: Shared Consistent Template Settings */}
+          {/* LEFT: Common Studio Template */}
           <aside className="lg:col-span-4 space-y-4">
-            <div className="studio-panel p-5 space-y-4">
+            {/* 1. Background */}
+            <div className="studio-panel p-5 space-y-3.5">
               <div className="flex items-center justify-between">
-                <h2 className="font-display font-semibold text-sm text-text-primary">
-                  1. Shared Showroom Template
-                </h2>
+                <h2 className="font-display font-semibold text-sm text-text-primary">1. Background</h2>
                 <Layers className="w-4 h-4 text-accent" />
               </div>
 
-              {/* Vehicle Type */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={running}
                   onClick={() => setVehicleType('car')}
                   className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium border ${
-                    vehicleType === 'car'
-                      ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
-                      : 'bg-white text-text-secondary border-gray-200'
+                    vehicleType === 'car' ? 'bg-[#0B0D12] text-white border-[#0B0D12]' : 'bg-white text-text-secondary border-gray-200'
                   }`}
                 >
                   <Car className="w-3.5 h-3.5" /> Cars
@@ -377,54 +492,62 @@ export default function BulkStudioClient({ initialUser }) {
                   disabled={running}
                   onClick={() => setVehicleType('bike')}
                   className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium border ${
-                    vehicleType === 'bike'
-                      ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
-                      : 'bg-white text-text-secondary border-gray-200'
+                    vehicleType === 'bike' ? 'bg-[#0B0D12] text-white border-[#0B0D12]' : 'bg-white text-text-secondary border-gray-200'
                   }`}
                 >
                   <Bike className="w-3.5 h-3.5" /> Bikes
                 </button>
               </div>
 
-              {/* Transparent / Custom BG */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Transparent + Solid Swatches */}
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={running}
+                  title="Transparent Background"
                   onClick={() => {
                     setBgType('transparent');
                     setBgId('');
                   }}
-                  className={`py-2 px-2.5 rounded-lg text-xs font-medium border ${
-                    bgType === 'transparent'
-                      ? 'border-accent bg-accent-soft text-accent font-semibold'
-                      : 'border-gray-200 bg-white text-text-secondary'
+                  className={`w-7 h-7 rounded-md checkerboard border-2 ${
+                    bgType === 'transparent' ? 'border-accent' : 'border-gray-300'
                   }`}
-                >
-                  Transparent PNG
-                </button>
+                />
+                {SOLID_BACKGROUNDS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={running}
+                    title={`Solid: ${s.name}`}
+                    onClick={() => {
+                      setBgType('solid');
+                      setBgId(s.id);
+                      setBgColor(s.color);
+                    }}
+                    style={{ backgroundColor: s.color }}
+                    className={`w-7 h-7 rounded-md border-2 ${
+                      bgType === 'solid' && bgId === s.id ? 'border-accent' : 'border-gray-300'
+                    }`}
+                  />
+                ))}
                 <button
                   type="button"
                   disabled={running || uploadingBg}
                   onClick={() => customBgInputRef.current?.click()}
-                  className="btn-outline !py-2 !px-2.5 text-xs"
+                  className="btn-outline !py-1 !px-2 text-[11px] ml-auto"
                 >
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  {uploadingBg ? 'Uploading...' : 'Custom BG'}
+                  <ImagePlus className="w-3 h-3" /> {uploadingBg ? '...' : 'Upload'}
                 </button>
               </div>
 
-              {/* Category Filter + Showroom Presets */}
               <div className="flex flex-wrap gap-1">
                 {BACKGROUND_CATEGORIES.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setBgCategory(cat)}
-                    className={`px-2 py-1 rounded text-[10px] font-medium border ${
-                      bgCategory === cat
-                        ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
-                        : 'bg-white text-text-secondary border-gray-200'
+                    className={`px-2 py-0.5 rounded text-[10px] font-medium border ${
+                      bgCategory === cat ? 'bg-[#0B0D12] text-white border-[#0B0D12]' : 'bg-white text-text-secondary border-gray-200'
                     }`}
                   >
                     {cat}
@@ -432,162 +555,152 @@ export default function BulkStudioClient({ initialUser }) {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                 {BUILTIN_BACKGROUNDS.filter(
                   (bg) => bgCategory === 'All' || bg.category === bgCategory
-                ).map((bg) => {
-                  const selected = bgType === 'preset' && bgId === bg.id;
-                  return (
-                    <button
-                      key={bg.id}
-                      type="button"
-                      disabled={running}
-                      onClick={() => {
-                        setBgType('preset');
-                        setBgId(bg.id);
-                      }}
-                      className={`text-left rounded-lg overflow-hidden border ${
-                        selected ? 'border-accent ring-1 ring-accent' : 'border-gray-200'
-                      }`}
-                    >
-                      <div className="aspect-[16/10] bg-gray-100">
-                        <img src={bg.url} alt={bg.name} loading="lazy" className="w-full h-full object-cover" />
-                      </div>
-                      <p className="px-1.5 py-1 text-[10px] font-medium text-text-primary truncate bg-white">
-                        {bg.name}
-                      </p>
-                    </button>
-                  );
-                })}
+                ).map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    disabled={running}
+                    onClick={() => {
+                      setBgType('preset');
+                      setBgId(bg.id);
+                    }}
+                    className={`text-left rounded-lg overflow-hidden border ${
+                      bgType === 'preset' && bgId === bg.id ? 'border-accent ring-1 ring-accent' : 'border-gray-200'
+                    }`}
+                  >
+                    <div className="aspect-[16/10] bg-gray-100">
+                      <img src={bg.url} alt={bg.name} loading="lazy" className="w-full h-full object-cover" />
+                    </div>
+                    <p className="px-1.5 py-1 text-[10px] font-medium text-text-primary truncate bg-white">
+                      {bg.name}
+                    </p>
+                  </button>
+                ))}
               </div>
 
               <p className="text-[11px] text-text-secondary">
-                Active backdrop:{' '}
+                Selected:{' '}
                 <strong className="text-text-primary">
                   {bgType === 'transparent'
                     ? 'Transparent PNG'
-                    : bgType === 'custom'
-                      ? 'Custom Uploaded Background'
-                      : activePreset?.name || 'Dealership Showroom'}
+                    : bgType === 'solid'
+                      ? activeSolid?.name || 'Solid Color'
+                      : bgType === 'custom'
+                        ? 'Custom Background'
+                        : activePreset?.name || 'Showroom'}
                 </strong>
               </p>
             </div>
 
-            {/* Standardized Scale, Shadows, Reflections & Lighting */}
+            {/* 2. Position, Shadow, Reflection & Export Size */}
             <div className="studio-panel p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display font-semibold text-sm text-text-primary inline-flex items-center gap-1.5">
-                  <Sun className="w-4 h-4 text-accent" /> 2. Framing &amp; Realism Lock
+                  <Sun className="w-4 h-4 text-accent" /> 2. Shadow, Reflection &amp; Size
                 </h2>
                 <button
                   type="button"
                   onClick={() => setTransform((p) => ({ ...p, flipX: !p.flipX }))}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border ${
-                    transform.flipX
-                      ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
-                      : 'bg-white text-text-secondary border-gray-200'
+                    transform.flipX ? 'bg-[#0B0D12] text-white border-[#0B0D12]' : 'bg-white text-text-secondary border-gray-200'
                   }`}
                 >
                   <FlipHorizontal2 className="w-3 h-3" /> Flip All
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  { label: 'Wide 72%', s: 0.72 },
-                  { label: 'Showroom 85%', s: 0.85 },
-                  { label: 'Tight 96%', s: 0.96 },
-                ].map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    disabled={running}
-                    onClick={() => setTransform((prev) => ({ ...prev, scale: p.s }))}
-                    className={`py-1.5 rounded text-[10px] font-medium border ${
-                      Math.abs(transform.scale - p.s) < 0.02
-                        ? 'bg-accent-soft border-accent text-accent font-semibold'
-                        : 'bg-white border-gray-200 text-text-secondary'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-text-secondary">
-                  <span>Ground Shadow</span>
-                  <span className="font-mono text-text-primary">{realism.shadowIntensity}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={realism.shadowIntensity}
-                  onChange={(e) =>
-                    setRealism((prev) => ({ ...prev, shadowIntensity: Number(e.target.value) }))
-                  }
-                  className="w-full accent-[#0284C7]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-text-secondary">
-                  <span>Floor Reflection</span>
-                  <span className="font-mono text-text-primary">{realism.reflectionIntensity}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={realism.reflectionIntensity}
-                  onChange={(e) =>
-                    setRealism((prev) => ({ ...prev, reflectionIntensity: Number(e.target.value) }))
-                  }
-                  className="w-full accent-[#0284C7]"
-                />
-              </div>
-
-              <label className="flex items-center justify-between text-xs text-text-secondary cursor-pointer">
-                <span>Match Showroom Lighting</span>
-                <input
-                  type="checkbox"
-                  checked={realism.matchLighting}
-                  onChange={(e) =>
-                    setRealism((prev) => ({ ...prev, matchLighting: e.target.checked }))
-                  }
-                  className="accent-[#0284C7] w-4 h-4"
-                />
-              </label>
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-200 text-xs">
-                <span className="text-text-secondary">Output Format</span>
-                <div className="inline-flex gap-1">
-                  {['jpeg', 'png'].map((fmt) => (
+                <p className="text-[11px] text-text-secondary">Shadow Preset</p>
+                <div className="grid grid-cols-5 gap-1">
+                  {SHADOW_PRESETS.map((sp) => (
                     <button
-                      key={fmt}
+                      key={sp.id}
                       type="button"
-                      onClick={() => setFormat(fmt)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-mono uppercase border ${
-                        format === fmt
+                      disabled={running}
+                      onClick={() => setRealism((p) => ({ ...p, shadowPreset: sp.id, ...sp.values }))}
+                      className={`py-1.5 rounded text-[10px] font-medium border ${
+                        realism.shadowPreset === sp.id
                           ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
                           : 'bg-white text-text-secondary border-gray-200'
                       }`}
                     >
-                      {fmt === 'jpeg' ? 'JPG' : 'PNG'}
+                      {sp.label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              <div className="space-y-1">
+                <p className="text-[11px] text-text-secondary">Reflection Preset</p>
+                <div className="grid grid-cols-4 gap-1">
+                  {REFLECTION_PRESETS.map((rp) => (
+                    <button
+                      key={rp.id}
+                      type="button"
+                      disabled={running}
+                      onClick={() => setRealism((p) => ({ ...p, reflectionPreset: rp.id, ...rp.values }))}
+                      className={`py-1.5 rounded text-[10px] font-medium border ${
+                        realism.reflectionPreset === rp.id
+                          ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                          : 'bg-white text-text-secondary border-gray-200'
+                      }`}
+                    >
+                      {rp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-text-secondary">
+                  <span>Product Size</span>
+                  <span className="font-mono text-text-primary">{Math.round(transform.scale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.15}
+                  step={0.05}
+                  value={transform.scale}
+                  onChange={(e) => setTransform((p) => ({ ...p, scale: Number(e.target.value) }))}
+                  className="w-full accent-[#0284C7]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-200">
+                <select
+                  aria-label="Batch output size"
+                  value={sizePreset}
+                  onChange={(e) => setSizePreset(e.target.value)}
+                  className="studio-input !py-1.5 text-xs"
+                >
+                  {EXPORT_SIZE_PRESETS.filter((p) => p.id !== 'custom').map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      {sp.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Batch format"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value)}
+                  className="studio-input !py-1.5 text-xs"
+                >
+                  <option value="jpeg">JPG</option>
+                  <option value="png">PNG</option>
+                  <option value="webp">WebP</option>
+                </select>
+              </div>
             </div>
 
-            {/* Custom Dealership Branding */}
+            {/* 3. Custom Branding + Live Preview */}
             <div className="studio-panel p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display font-semibold text-sm text-text-primary inline-flex items-center gap-1.5">
-                  <BadgeCheck className="w-4 h-4 text-accent" /> 3. Custom Branding
+                  <BadgeCheck className="w-4 h-4 text-accent" /> 3. Branding
                 </h2>
                 <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
                   <input
@@ -609,44 +722,36 @@ export default function BulkStudioClient({ initialUser }) {
                     className="btn-outline w-full !py-1.5 text-xs"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    {uploadingLogo
-                      ? 'Uploading Logo...'
-                      : branding.logoUrl
-                        ? 'Change Dealership Logo'
-                        : 'Upload Dealership Logo'}
+                    {uploadingLogo ? 'Uploading...' : branding.logoUrl ? 'Change Logo' : 'Upload Logo'}
                   </button>
 
                   <label className="flex items-center justify-between text-xs text-text-secondary cursor-pointer">
-                    <span>Include Footer Contact Bar</span>
+                    <span>Include Footer Bar</span>
                     <input
                       type="checkbox"
                       checked={Boolean(branding.bannerEnabled)}
-                      onChange={(e) =>
-                        setBranding((p) => ({ ...p, bannerEnabled: e.target.checked }))
-                      }
+                      onChange={(e) => setBranding((p) => ({ ...p, bannerEnabled: e.target.checked }))}
                       className="accent-[#0284C7] w-4 h-4"
                     />
                   </label>
 
                   {branding.bannerEnabled ? (
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <input
                         type="text"
-                        placeholder="Dealership Name"
+                        placeholder="Company / Dealership Name"
                         value={branding.dealershipName || ''}
-                        onChange={(e) =>
-                          setBranding((p) => ({ ...p, dealershipName: e.target.value }))
-                        }
+                        onChange={(e) => setBranding((p) => ({ ...p, dealershipName: e.target.value }))}
                         className="digi-input !py-1.5 text-xs"
                       />
                       <input
                         type="text"
-                        placeholder="Website (e.g. yourdealer.com)"
+                        placeholder="Website"
                         value={branding.website || ''}
                         onChange={(e) => setBranding((p) => ({ ...p, website: e.target.value }))}
                         className="digi-input !py-1.5 text-xs"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex gap-1.5">
                         <input
                           type="text"
                           placeholder="Phone"
@@ -657,26 +762,45 @@ export default function BulkStudioClient({ initialUser }) {
                         <input
                           type="color"
                           value={branding.accentColor || '#0F172A'}
-                          onChange={(e) =>
-                            setBranding((p) => ({ ...p, accentColor: e.target.value }))
-                          }
+                          onChange={(e) => setBranding((p) => ({ ...p, accentColor: e.target.value }))}
                           className="w-8 h-8 rounded border border-gray-200 cursor-pointer"
                         />
                       </div>
                     </div>
                   ) : null}
+
+                  {/* Compact Live Branding Preview Card */}
+                  <div className="rounded-lg border border-gray-200 bg-gray-100 h-20 relative overflow-hidden">
+                    {branding.logoUrl ? (
+                      <img
+                        src={branding.logoUrl}
+                        alt="Logo preview"
+                        className="absolute top-2 left-2 h-6 w-auto object-contain"
+                      />
+                    ) : null}
+                    <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-gray-400">
+                      BRANDING PREVIEW
+                    </span>
+                    {branding.bannerEnabled ? (
+                      <div className="absolute inset-x-0 bottom-0 h-5 bg-white border-t border-gray-200 flex items-center justify-between px-2 text-[9px] font-bold">
+                        <span style={{ color: branding.accentColor || '#0F172A' }}>
+                          {branding.website || 'yourwebsite.com'}
+                        </span>
+                        <span className="truncate">{branding.dealershipName || 'YOUR BRAND'}</span>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 <p className="text-xs text-text-muted">
-                  Enable to stamp your dealership logo and contact footer identically on every batch image.
+                  Enable to apply your saved logo and footer across all images in this batch.
                 </p>
               )}
             </div>
           </aside>
 
-          {/* RIGHT: Dropzone, Queue & Live Results */}
-          <section className="lg:col-span-8 space-y-5">
-            {/* Multi-file Dropzone */}
+          {/* RIGHT: Dropzone, Multi-Select Controls & Live Thumbnail Gallery */}
+          <section className="lg:col-span-8 space-y-4">
             <div
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
@@ -684,137 +808,326 @@ export default function BulkStudioClient({ initialUser }) {
                 if (!running) addFiles(e.dataTransfer?.files);
               }}
               onClick={() => !running && filesInputRef.current?.click()}
-              className="studio-panel p-8 border-2 border-dashed border-gray-300 hover:border-gray-400 text-center cursor-pointer transition-colors space-y-2.5"
+              className="studio-panel p-7 border-2 border-dashed border-gray-300 hover:border-gray-400 text-center cursor-pointer transition-colors space-y-2"
             >
-              <div className="w-11 h-11 mx-auto rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-accent">
+              <div className="w-10 h-10 mx-auto rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-accent">
                 <Upload className="w-5 h-5" />
               </div>
-              <p className="font-display font-semibold text-base text-text-primary">
-                Drop up to {MAX_BATCH_FILES} vehicle photos here, or click to select multiple files
+              <p className="font-display font-semibold text-sm sm:text-base text-text-primary">
+                Drop up to {MAX_BATCH_FILES} images here, or click to browse
               </p>
               <p className="text-xs text-text-secondary">
-                Every vehicle is automatically trimmed, centered, grounded with natural shadows &amp; reflections, and branded identically.
+                Consistent framing prevents clipping — adjust any individual image override before creating.
               </p>
             </div>
 
-            {/* Action Bar */}
             {items.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl px-4 py-3">
-                <p className="text-xs font-mono text-text-secondary">
-                  Queue: <strong className="text-text-primary">{items.length}</strong> · Completed:{' '}
-                  <strong className="text-accent">{completedItems.length}</strong>
-                </p>
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-gray-200 rounded-xl px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={running}
-                    onClick={() => setItems([])}
-                    className="btn-outline !py-1.5 !px-3 text-xs"
+                    onClick={toggleSelectAll}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-text-primary"
                   >
-                    Clear Queue
-                  </button>
-                  <button
-                    type="button"
-                    disabled={running || items.every((i) => i.status === 'done')}
-                    onClick={runBatch}
-                    data-testid="bulk-start-btn"
-                    className="btn-primary !py-1.5 !px-4 text-xs"
-                  >
-                    {running ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {selectedIds.size === items.length ? (
+                      <CheckSquare className="w-4 h-4 text-accent" />
                     ) : (
-                      <Play className="w-3.5 h-3.5" />
+                      <Square className="w-4 h-4" />
                     )}
-                    {running
-                      ? 'Processing Batch...'
-                      : `Process Batch (${items.filter((i) => i.status !== 'done').length})`}
+                    Select All ({items.length})
                   </button>
+                  {selectedIds.size > 0 && !running ? (
+                    <button
+                      type="button"
+                      onClick={removeSelected}
+                      className="text-xs text-red-600 hover:underline font-medium"
+                    >
+                      Remove Selected ({selectedIds.size})
+                    </button>
+                  ) : null}
+                  {failedItems.length > 0 && !running ? (
+                    <button
+                      type="button"
+                      onClick={() => runBatch(true)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:underline"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Retry Failed ({failedItems.length})
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {running ? (
+                    <button
+                      type="button"
+                      disabled={paused}
+                      onClick={handlePause}
+                      className="btn-outline !py-1.5 !px-3 text-xs"
+                    >
+                      <Pause className="w-3.5 h-3.5" /> {paused ? 'Pausing...' : 'Pause'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={items.every((i) => i.status === 'done')}
+                      onClick={() => runBatch(false)}
+                      data-testid="bulk-start-btn"
+                      className="btn-primary !py-1.5 !px-4 text-xs"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      {paused
+                        ? `Resume Batch (${items.filter((i) => i.status !== 'done').length})`
+                        : `Create Images (${items.filter((i) => i.status !== 'done').length})`}
+                    </button>
+                  )}
                 </div>
               </div>
             ) : null}
 
-            {/* Batch Grid */}
+            {/* Batch Thumbnail Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {items.map((item) => (
-                <div
-                  key={item.localId}
-                  data-testid="bulk-item-card"
-                  className="studio-panel overflow-hidden flex flex-col"
-                >
-                  <div className="aspect-[4/3] checkerboard relative bg-gray-100 overflow-hidden">
-                    <img
-                      src={item.project?.finalUrl || item.previewUrl}
-                      alt={item.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <span
-                      className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
-                        item.status === 'done'
-                          ? 'bg-emerald-600 text-white'
-                          : item.status === 'processing'
-                            ? 'bg-accent text-white'
-                            : item.status === 'error'
-                              ? 'bg-red-600 text-white'
-                              : 'bg-black/75 text-white'
-                      }`}
-                    >
-                      {item.status === 'processing' ? `${item.percent}%` : item.status}
-                    </span>
+              {items.map((item, idx) => {
+                const isSelected = selectedIds.has(item.localId);
+                return (
+                  <div
+                    key={item.localId}
+                    data-testid="bulk-item-card"
+                    className={`studio-panel overflow-hidden flex flex-col transition-colors ${
+                      isSelected ? 'ring-2 ring-accent border-accent' : ''
+                    }`}
+                  >
+                    <div className="aspect-[4/3] checkerboard relative bg-gray-100 overflow-hidden">
+                      <img
+                        src={item.project?.finalUrl || item.previewUrl}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => toggleSelect(item.localId)}
+                        aria-label="Select image"
+                        className="absolute top-2 left-2 p-1 rounded bg-white/90 shadow-sm text-text-primary"
+                      >
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-accent" />
+                        ) : (
+                          <Square className="w-4 h-4 text-gray-500" />
+                        )}
+                      </button>
 
-                    {item.status === 'processing' ? (
-                      <div className="absolute inset-x-0 bottom-0 bg-white/90 px-3 py-2 space-y-1">
-                        <p className="text-[10px] font-medium text-text-primary truncate">
-                          {item.detail}
-                        </p>
-                        <div className="h-1.5 rounded-full bg-gray-200 overflow-hidden">
-                          <div
-                            className="h-full bg-accent transition-all duration-300"
-                            style={{ width: `${Math.max(8, item.percent)}%` }}
-                          />
+                      <span
+                        className={`absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                          item.status === 'done'
+                            ? 'bg-emerald-600 text-white'
+                            : item.status === 'processing'
+                              ? 'bg-accent text-white'
+                              : item.status === 'error'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-black/75 text-white'
+                        }`}
+                      >
+                        {item.status === 'processing' ? `${item.percent}%` : item.status}
+                      </span>
+
+                      {item.overrideTransform ? (
+                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-sky-600 text-white text-[9px] font-mono">
+                          CUSTOM SCALE {Math.round(item.overrideTransform.scale * 100)}%
+                        </span>
+                      ) : null}
+
+                      {item.status === 'processing' ? (
+                        <div className="absolute inset-x-0 bottom-0 bg-white/90 px-3 py-2 space-y-1">
+                          <p className="text-[10px] font-medium text-text-primary truncate">{item.detail}</p>
+                          <div className="h-1.5 rounded-full bg-gray-200 overflow-hidden">
+                            <div
+                              className="h-full bg-accent transition-all duration-300"
+                              style={{ width: `${Math.max(8, item.percent)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    ) : null}
-                  </div>
+                      ) : null}
+                    </div>
 
-                  <div className="p-3 bg-white flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-text-primary truncate">{item.name}</p>
-                      <p className="text-[11px] text-text-muted truncate flex items-center gap-1">
-                        {item.status === 'done' ? (
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                        ) : item.status === 'error' ? (
-                          <AlertCircle className="w-3 h-3 text-red-600 shrink-0" />
+                    <div className="p-3 bg-white flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-text-primary truncate">{item.name}</p>
+                        <p className="text-[11px] text-text-muted truncate flex items-center gap-1">
+                          {item.status === 'done' ? (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                          ) : item.status === 'error' ? (
+                            <AlertCircle className="w-3 h-3 text-red-600 shrink-0" />
+                          ) : null}
+                          {item.error || item.detail}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!running ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => moveItem(idx, -1)}
+                              disabled={idx === 0}
+                              title="Move earlier"
+                              className="p-1 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveItem(idx, 1)}
+                              disabled={idx === items.length - 1}
+                              title="Move later"
+                              className="p-1 rounded text-text-muted hover:text-text-primary disabled:opacity-30"
+                            >
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOverrideItemId(item.localId)}
+                              title="Individual size/position adjustment"
+                              className="p-1 rounded text-text-muted hover:text-accent"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplaceTargetId(item.localId);
+                                replaceInputRef.current?.click();
+                              }}
+                              title="Replace image"
+                              className="p-1 rounded text-text-muted hover:text-text-primary"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         ) : null}
-                        {item.error || item.detail}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {item.project?.id ? (
-                        <Link
-                          href={`/editor/${item.project.id}`}
-                          className="btn-outline !py-1 !px-2 text-[11px]"
-                        >
-                          <ExternalLink className="w-3 h-3" /> Edit
-                        </Link>
-                      ) : null}
-                      {!running ? (
-                        <button
-                          type="button"
-                          onClick={() => removeItem(item.localId)}
-                          className="p-1.5 rounded-lg text-text-muted hover:text-red-600 hover:bg-red-50"
-                          title="Remove from queue"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ) : null}
+                        {item.project?.id ? (
+                          <Link
+                            href={`/editor/${item.project.id}`}
+                            className="btn-outline !py-1 !px-2 text-[11px]"
+                          >
+                            <ExternalLink className="w-3 h-3" /> Edit
+                          </Link>
+                        ) : null}
+                        {!running ? (
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.localId)}
+                            className="p-1 rounded text-text-muted hover:text-red-600"
+                            title="Remove"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>
       </div>
+
+      {/* Individual Image Override Modal */}
+      {overrideItem ? (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm text-text-primary truncate">
+                Individual Override — {overrideItem.name}
+              </h3>
+              <button type="button" onClick={() => setOverrideItemId(null)} className="p-1 text-text-muted">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-text-secondary">
+              Adjust scale or alignment just for this image without affecting the rest of the batch.
+            </p>
+            {(() => {
+              const cur = overrideItem.overrideTransform || { ...transform };
+              const updateOv = (patch) =>
+                setItems((prev) =>
+                  prev.map((it) =>
+                    it.localId === overrideItem.localId
+                      ? { ...it, overrideTransform: { ...cur, ...patch } }
+                      : it
+                  )
+                );
+              return (
+                <div className="space-y-3">
+                  <label className="block text-xs text-text-secondary">
+                    Size ({Math.round(cur.scale * 100)}%)
+                    <input
+                      type="range"
+                      min={0.45}
+                      max={1.25}
+                      step={0.05}
+                      value={cur.scale}
+                      onChange={(e) => updateOv({ scale: Number(e.target.value) })}
+                      className="w-full accent-[#0284C7]"
+                    />
+                  </label>
+                  <label className="block text-xs text-text-secondary">
+                    Move Left / Right ({Math.round(cur.x * 100)}%)
+                    <input
+                      type="range"
+                      min={-0.3}
+                      max={0.3}
+                      step={0.02}
+                      value={cur.x}
+                      onChange={(e) => updateOv({ x: Number(e.target.value) })}
+                      className="w-full accent-[#0284C7]"
+                    />
+                  </label>
+                  <label className="block text-xs text-text-secondary">
+                    Move Up / Down ({Math.round(cur.y * 100)}%)
+                    <input
+                      type="range"
+                      min={-0.3}
+                      max={0.3}
+                      step={0.02}
+                      value={cur.y}
+                      onChange={(e) => updateOv({ y: Number(e.target.value) })}
+                      className="w-full accent-[#0284C7]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-text-primary">
+                    <span>Flip Horizontally</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cur.flipX)}
+                      onChange={(e) => updateOv({ flipX: e.target.checked })}
+                      className="accent-[#0284C7] w-4 h-4"
+                    />
+                  </label>
+                </div>
+              );
+            })()}
+            <div className="flex justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setItems((prev) =>
+                    prev.map((it) =>
+                      it.localId === overrideItem.localId ? { ...it, overrideTransform: null } : it
+                    )
+                  );
+                  setOverrideItemId(null);
+                }}
+                className="text-xs text-text-secondary hover:underline"
+              >
+                Use Batch Default
+              </button>
+              <button type="button" onClick={() => setOverrideItemId(null)} className="btn-primary !py-1.5 text-xs">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
