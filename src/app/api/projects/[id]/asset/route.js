@@ -24,7 +24,13 @@ export async function GET(request, context) {
   }
 
   const { searchParams } = new URL(request.url);
-  const kind = searchParams.get('kind') === 'original' ? 'original' : 'cutout';
+  const rawKind = searchParams.get('kind');
+  const kind =
+    rawKind === 'original'
+      ? 'original'
+      : rawKind === 'background'
+        ? 'background'
+        : 'cutout';
 
   await connectDB();
   const project = await Project.findOne({ _id: id, userId: auth.user.id }).lean();
@@ -32,7 +38,12 @@ export async function GET(request, context) {
     return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
   }
 
-  const url = kind === 'original' ? project.originalUrl : project.cutoutUrl;
+  const url =
+    kind === 'original'
+      ? project.originalUrl
+      : kind === 'background'
+        ? project.customBackgroundUrl
+        : project.cutoutUrl;
   if (!url) {
     return NextResponse.json({ error: 'Asset not available.' }, { status: 404 });
   }

@@ -341,6 +341,16 @@ export default function ImageEditorClient({
     bgType === 'preset' ? activePreset?.url || '' : bgType === 'custom' ? customBgUrl : '';
   const hasVisibleBg = bgType !== 'transparent';
 
+  // Same-origin proxy URLs prevent S3/R2 CORS tainting when analyzing pixels on live HTML5 <canvas>
+  const canvasCutoutUrl =
+    project?.id && project?.cutoutUrl
+      ? `/api/projects/${project.id}/asset?kind=cutout&v=${encodeURIComponent(project.cutoutUrl)}`
+      : project?.cutoutUrl || '';
+  const canvasBgUrl =
+    bgType === 'custom' && project?.id && customBgUrl && /^https?:\/\//i.test(customBgUrl)
+      ? `/api/projects/${project.id}/asset?kind=background&v=${encodeURIComponent(customBgUrl)}`
+      : activeBgUrl;
+
   const hasImage = Boolean(project?.cutoutUrl);
   const isUnlimited = Boolean(usage?.isUnlimited);
   const isFreeLockedHd =
@@ -490,7 +500,7 @@ export default function ImageEditorClient({
     setBgType('preset');
     setBgId('kia-lallier-vimont');
     setTransform({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
-    setRealism({ ...DEFAULT_REALISM, shadowPreset: 'natural', reflectionPreset: 'subtle' });
+    setRealism({ ...DEFAULT_REALISM, shadowPreset: 'natural', reflectionPreset: 'medium' });
     setActiveStep(3);
     pushHistory();
     toast({ title: 'Quick Studio applied', description: 'Showroom backdrop, natural shadow & reflection ready.' });
@@ -1459,9 +1469,9 @@ export default function ImageEditorClient({
                         }}
                       />
                       <ShowroomFloorLightOverlay
-                        bgUrl={activeBgUrl}
+                        bgUrl={canvasBgUrl}
                         bgTransform={bgTransform}
-                        intensity={realism.lightReflectionIntensity ?? 65}
+                        intensity={realism.lightReflectionIntensity ?? 68}
                         hasBanner={
                           activePreset?.category === 'Dealership' ||
                           Boolean(branding.enabled && branding.bannerEnabled)
@@ -1500,12 +1510,19 @@ export default function ImageEditorClient({
                       e.stopPropagation();
                       setSelected(true);
                     }}
-                    className={`absolute inset-0 flex items-center justify-center ${
+                    className={`absolute inset-0 z-10 flex items-center justify-center ${
                       compareMode ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing'
                     }`}
+                    style={{
+                      clipPath:
+                        activePreset?.category === 'Dealership' ||
+                        (branding.enabled && branding.bannerEnabled)
+                          ? 'inset(0 0 12% 0)'
+                          : undefined,
+                    }}
                   >
                     <div
-                      className={`relative max-w-[85%] max-h-[85%] flex items-center justify-center ${
+                      className={`relative max-w-[90%] max-h-[88%] flex items-center justify-center ${
                         selected && !compareMode ? 'ring-1 ring-sky-500/80 rounded' : ''
                       }`}
                       style={{
@@ -1514,18 +1531,18 @@ export default function ImageEditorClient({
                             (hasVisibleBg
                               ? activePreset?.category === 'Dealership' ||
                                 (branding.enabled && branding.bannerEnabled)
-                                ? 0.035
-                                : 0.075
+                                ? 0.05
+                                : 0.085
                               : 0)) *
                           100
-                        }%) scale(${hasVisibleBg ? transform.scale * 0.88 : transform.scale}) rotate(${
+                        }%) scale(${hasVisibleBg ? transform.scale * 0.94 : transform.scale}) rotate(${
                           transform.rotate || 0
                         }deg)`,
                       }}
                     >
-                      {/* Real-time 3-Layer Perspective Car Shadow & Polished Floor Reflection */}
+                      {/* Real-time 3-Layer Perspective Car Shadow & Dual-Sharpness Glossy Floor Reflection */}
                       <VehicleShadowOverlay
-                        cutoutUrl={project.cutoutUrl}
+                        cutoutUrl={canvasCutoutUrl}
                         visible={hasVisibleBg && (realism.shadowIntensity > 0 || realism.reflectionIntensity > 0)}
                         flipX={Boolean(transform.flipX)}
                         realism={realism}
@@ -1538,6 +1555,10 @@ export default function ImageEditorClient({
                         className="relative z-10 max-w-full max-h-full object-contain pointer-events-none"
                         style={{
                           transform: `scaleX(${transform.flipX ? -1 : 1})`,
+                          filter:
+                            hasVisibleBg && realism.matchLighting !== false
+                              ? 'contrast(1.05) saturate(1.04)'
+                              : undefined,
                           opacity:
                             material.mode === 'glass'
                               ? Math.max(0.45, 1 - (material.transparencyStrength / 100) * 0.45)
@@ -1545,10 +1566,10 @@ export default function ImageEditorClient({
                         }}
                       />
                       <VehicleGlassLightOverlay
-                        cutoutUrl={project.cutoutUrl}
-                        visible={hasVisibleBg && Number(realism.lightReflectionIntensity ?? 65) > 0}
+                        cutoutUrl={canvasCutoutUrl}
+                        visible={hasVisibleBg && Number(realism.lightReflectionIntensity ?? 68) > 0}
                         flipX={Boolean(transform.flipX)}
-                        intensity={realism.lightReflectionIntensity ?? 65}
+                        intensity={realism.lightReflectionIntensity ?? 68}
                       />
 
                       {/* 4 Aspect-Ratio-Locked Corner Resize Handles */}

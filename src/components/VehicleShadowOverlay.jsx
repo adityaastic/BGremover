@@ -23,7 +23,7 @@ export default function VehicleShadowOverlay({
 
   // Padding ratios around the vehicle cutout box so soft shadows & floor reflections never clip
   const PAD_X_RATIO = 0.14;
-  const PAD_BOT_RATIO = 0.44;
+  const PAD_BOT_RATIO = 0.50;
 
   // Step 1: Load cutout image once and extract exact perspective ground geometry
   useEffect(() => {
@@ -88,10 +88,10 @@ export default function VehicleShadowOverlay({
     ctx.clearRect(0, 0, cw, ch);
     if (!visible) return;
 
-    const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 82)));
-    const reflIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 32)));
+    const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
+    const reflIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 48)));
     const shadowFactor = shadowIntensity / 100;
-    const reflMaxOpacity = Math.max(0, Math.min(0.62, (reflIntensity / 100) * 1.05));
+    const reflMaxOpacity = Math.max(0, Math.min(0.68, (reflIntensity / 100) * 0.84));
 
     const sizeScale = Math.max(0.65, Math.min(1.45, Number(realism?.shadowSize ?? 100) / 100));
     const vehW = Math.max(30, geom.vehW);
@@ -101,28 +101,93 @@ export default function VehicleShadowOverlay({
       ((Number(realism?.shadowDirection ?? 0) / 100) * vehW * 0.22) * (flipX ? -1 : 1);
     const blurScale = Math.max(0.4, Math.min(2.2, Number(realism?.shadowBlur ?? 12) / 12));
 
-    // PASS 1: Perspective-grounded polished concrete floor reflection
-    if (reflMaxOpacity > 0.015) {
-      const reflBlur = Math.max(1.2, Math.min(10, Number(realism?.reflectionBlur ?? 2.4)));
-      const fadeExp = Math.max(0.8, Math.min(2.6, Number(realism?.reflectionFade ?? 68) / 56));
-      const reflOffsetY = Math.round((Number(realism?.reflectionOffset ?? 0) / 100) * vehH);
-      const reflDepth = Math.max(16, Math.round(vehH * 0.42));
+    const drawRibbon = (xStart, xEnd, topFn, botFn, shiftX) => {
+      const leftBound = Math.max(geom.minX, Math.round(xStart));
+      const rightBound = Math.min(geom.maxX, Math.round(xEnd));
+      const span = Math.max(1, rightBound - leftBound);
+      const samples = 56;
+      const upper = [];
+      const lower = [];
 
-      const reflCanvas = document.createElement('canvas');
-      reflCanvas.width = cw;
-      reflCanvas.height = ch;
-      const rctx = reflCanvas.getContext('2d');
-      const outImg = rctx.createImageData(cw, ch);
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const lx = Math.max(0, Math.min(w - 1, Math.round(leftBound + span * t)));
+        const gy = geom.groundY[lx] + distPx;
+        const by = geom.bottomY[lx] !== -1 ? geom.bottomY[lx] + distPx : gy;
+        const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.65);
+        const cx = padX + lx + shiftX;
+
+        upper.push([cx, Math.min(gy - 1, topFn(gy, by, taper))]);
+        lower.push([cx, Math.max(gy + 0.5, botFn(gy, by, taper))]);
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(upper[0][0], upper[0][1]);
+      for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i][0], upper[i][1]);
+      for (let i = lower.length - 1; i >= 0; i--) ctx.lineTo(lower[i][0], lower[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // PASS 1 (BELOW reflection): Tucked ambient floor shadow + velvety undercarriage umbra (ZERO side whiskers!)
+    if (shadowFactor > 0.02) {
+      const outerInset = Math.round(vehW * 0.025);
+      ctx.save();
+      ctx.filter = `blur(${Math.max(6, Math.round(w * 0.020 * blurScale))}px)`;
+      ctx.fillStyle = `rgba(7, 11, 19, ${(0.24 * shadowFactor).toFixed(3)})`;
+      drawRibbon(
+        geom.minX + outerInset,
+        geom.maxX - outerInset,
+        (gy, by, taper) => Math.min(gy - vehH * 0.085 * sizeScale * taper, by - vehH * 0.015 * taper),
+        (gy, _by, taper) => gy + vehH * 0.026 * sizeScale * taper,
+        dirShiftPx
+      );
+      ctx.restore();
+
+      const umbraInset = Math.round(vehW * 0.032);
+      ctx.save();
+      ctx.filter = `blur(${Math.max(3.5, Math.round(w * 0.010 * blurScale))}px)`;
+      ctx.fillStyle = `rgba(3, 5, 9, ${(0.76 * shadowFactor).toFixed(3)})`;
+      drawRibbon(
+        geom.minX + umbraInset,
+        geom.maxX - umbraInset,
+        (gy, by, taper) => Math.min(gy - vehH * 0.075 * taper, by - vehH * 0.01 * taper),
+        (gy, _by, taper) => gy + vehH * 0.013 * sizeScale * taper,
+        dirShiftPx * 0.3
+      );
+      ctx.restore();
+    }
+
+    // PASS 2 (BETWEEN soft floor shadow & tire contact AO): Dual-sharpness glossy concrete floor reflection
+    if (reflMaxOpacity > 0.015) {
+      const reflBlur = Math.max(0.8, Math.min(10, Number(realism?.reflectionBlur ?? 2.0)));
+      const fadeExp = Math.max(0.95, Math.min(2.6, Number(realism?.reflectionFade ?? 60) / 44));
+      const reflOffsetY = Math.round((Number(realism?.reflectionOffset ?? 0) / 100) * vehH);
+      const reflDepth = Math.max(24, Math.round(vehH * 0.50));
+
+      const nearCanvas = document.createElement('canvas');
+      nearCanvas.width = cw;
+      nearCanvas.height = ch;
+      const nctx = nearCanvas.getContext('2d');
+      const nearImg = nctx.createImageData(cw, ch);
+
+      const farCanvas = document.createElement('canvas');
+      farCanvas.width = cw;
+      farCanvas.height = ch;
+      const fctx = farCanvas.getContext('2d');
+      const farImg = fctx.createImageData(cw, ch);
+
       const src = imgData.data;
-      const dst = outImg.data;
+      const nDst = nearImg.data;
+      const fDst = farImg.data;
 
       for (let lx = geom.minX; lx <= geom.maxX; lx++) {
         const gy = geom.groundY[lx];
         const hNorm = (lx - geom.minX) / Math.max(1, vehW - 1);
-        const hFade = hNorm < 0.03 ? hNorm / 0.03 : hNorm > 0.97 ? (1 - hNorm) / 0.03 : 1;
+        const hFade = hNorm < 0.025 ? hNorm / 0.025 : hNorm > 0.975 ? (1 - hNorm) / 0.025 : 1;
 
         for (let dy = 0; dy < reflDepth; dy++) {
-          const sy = Math.round(gy - dy * 1.12);
+          const sy = Math.round(gy - dy * 1.04);
           if (sy < 0 || sy >= h) continue;
 
           const sIdx = (sy * w + lx) * 4;
@@ -132,116 +197,92 @@ export default function VehicleShadowOverlay({
           const oy = Math.round(gy + dy + reflOffsetY);
           if (oy < 0 || oy >= ch) continue;
 
-          const t = 1 - dy / Math.max(1, reflDepth - 1);
-          const fade = reflMaxOpacity * hFade * Math.pow(t, fadeExp);
-          const outA = Math.round(srcA * fade);
-          if (outA <= 1) continue;
+          const p = dy / Math.max(1, reflDepth - 1);
+          const t = 1 - p;
+          const r0 = src[sIdx];
+          const g0 = src[sIdx + 1];
+          const b0 = src[sIdx + 2];
+          const lum = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
+          const fresnelLift = 0.94 + lum * 0.24;
+
+          const totalFade = Math.min(0.82, reflMaxOpacity * fresnelLift) * hFade * Math.pow(t, fadeExp);
+          const baseA = srcA * totalFade;
+          if (baseA <= 1.5) continue;
+
+          const gray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+          const rr = Math.min(255, Math.round((r0 * 0.92 + gray * 0.08) * 1.03));
+          const rg = Math.min(255, Math.round((g0 * 0.92 + gray * 0.08) * 1.03));
+          const rb = Math.min(255, Math.round((b0 * 0.93 + gray * 0.07) * 1.04));
+
+          const farRatio = p <= 0.18 ? 0 : p >= 0.54 ? 1 : (p - 0.18) / 0.36;
+          const nearRatio = 1 - farRatio;
 
           const dIdx = (oy * cw + (padX + lx)) * 4;
-          const r = src[sIdx];
-          const g = src[sIdx + 1];
-          const b = src[sIdx + 2];
-          const gray = 0.299 * r + 0.587 * g + 0.114 * b;
-          dst[dIdx] = Math.round(r * 0.80 + gray * 0.20);
-          dst[dIdx + 1] = Math.round(g * 0.80 + gray * 0.20);
-          dst[dIdx + 2] = Math.round(b * 0.82 + gray * 0.18);
-          dst[dIdx + 3] = outA;
+          if (nearRatio > 0.01) {
+            nDst[dIdx] = rr;
+            nDst[dIdx + 1] = rg;
+            nDst[dIdx + 2] = rb;
+            nDst[dIdx + 3] = Math.min(255, Math.round(baseA * nearRatio));
+          }
+          if (farRatio > 0.01) {
+            fDst[dIdx] = rr;
+            fDst[dIdx + 1] = rg;
+            fDst[dIdx + 2] = rb;
+            fDst[dIdx + 3] = Math.min(255, Math.round(baseA * farRatio));
+          }
         }
       }
 
-      rctx.putImageData(outImg, 0, 0);
+      nctx.putImageData(nearImg, 0, 0);
+      fctx.putImageData(farImg, 0, 0);
+
       ctx.save();
-      ctx.filter = `blur(${Math.max(1, reflBlur * 0.8).toFixed(1)}px)`;
-      ctx.drawImage(reflCanvas, 0, 0);
+      ctx.filter = `blur(${Math.max(1.8, reflBlur * 1.55).toFixed(1)}px)`;
+      ctx.drawImage(farCanvas, 0, 0);
+      ctx.restore();
+
+      ctx.save();
+      ctx.filter = `blur(${Math.max(0.5, reflBlur * 0.35).toFixed(1)}px)`;
+      ctx.drawImage(nearCanvas, 0, 0);
       ctx.restore();
     }
 
-    // PASS 2: 3-Layer Dealership Showroom Shadow (Lallier Vimont Standard)
+    // PASS 3 (ABOVE reflection): Pitch-black tire contact cushions + tight inner chassis crease
     if (shadowFactor > 0.02) {
-      const drawRibbon = (xStart, xEnd, expandX, topFn, botFn, shiftX) => {
-        const leftBound = Math.max(geom.minX, Math.round(xStart - expandX));
-        const rightBound = Math.min(geom.maxX, Math.round(xEnd + expandX));
-        const span = Math.max(1, rightBound - leftBound);
-        const samples = 48;
-        const upper = [];
-        const lower = [];
-
-        for (let i = 0; i <= samples; i++) {
-          const t = i / samples;
-          const lx = Math.max(0, Math.min(w - 1, Math.round(leftBound + span * t)));
-          const gy = geom.groundY[lx] + distPx;
-          const by = geom.bottomY[lx] !== -1 ? geom.bottomY[lx] + distPx : gy;
-          const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.55);
-          const cx = padX + lx + shiftX;
-
-          upper.push([cx, Math.min(gy - 1, topFn(gy, by, taper))]);
-          lower.push([cx, Math.max(gy + 0.5, botFn(gy, by, taper))]);
-        }
-
-        ctx.beginPath();
-        ctx.moveTo(upper[0][0], upper[0][1]);
-        for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i][0], upper[i][1]);
-        for (let i = lower.length - 1; i >= 0; i--) ctx.lineTo(lower[i][0], lower[i][1]);
-        ctx.closePath();
-        ctx.fill();
-      };
-
-      // Layer A: Subtle ambient floor spill
+      const innerInset = Math.round(Math.max(0, (geom.contactMaxX - geom.contactMinX) * 0.03));
       ctx.save();
-      ctx.filter = `blur(${Math.max(7, Math.round(w * 0.025 * blurScale))}px)`;
-      ctx.fillStyle = `rgba(8, 12, 20, ${(0.28 * shadowFactor).toFixed(3)})`;
-      drawRibbon(
-        geom.contactMinX,
-        geom.contactMaxX,
-        vehW * 0.03 * sizeScale,
-        (gy, _by, taper) => gy - vehH * 0.08 * sizeScale * taper,
-        (gy, _by, taper) => gy + vehH * 0.034 * sizeScale * taper,
-        dirShiftPx
-      );
-      ctx.restore();
-
-      // Layer B: Core angled undercarriage umbra
-      ctx.save();
-      ctx.filter = `blur(${Math.max(4, Math.round(w * 0.013 * blurScale))}px)`;
-      ctx.fillStyle = `rgba(4, 6, 10, ${(0.75 * shadowFactor).toFixed(3)})`;
-      drawRibbon(
-        geom.contactMinX,
-        geom.contactMaxX,
-        vehW * 0.01 * sizeScale,
-        (gy, by, taper) => Math.min(gy - vehH * 0.072 * taper, by - vehH * 0.02 * taper),
-        (gy, _by, taper) => gy + vehH * 0.022 * sizeScale * taper,
-        dirShiftPx * 0.35
-      );
-      ctx.restore();
-
-      // Layer C: Smooth tire contact cushions + tucked chassis occlusion
-      const innerInset = Math.round(Math.max(0, (geom.contactMaxX - geom.contactMinX) * 0.028));
-      ctx.save();
-      ctx.filter = `blur(${Math.max(2.2, w * 0.0055 * Math.min(1.4, blurScale)).toFixed(1)}px)`;
-      ctx.fillStyle = `rgba(1, 2, 4, ${(0.78 * shadowFactor).toFixed(3)})`;
+      ctx.filter = `blur(${Math.max(1.6, w * 0.004 * Math.min(1.3, blurScale)).toFixed(1)}px)`;
+      ctx.fillStyle = `rgba(1, 2, 4, ${(0.82 * shadowFactor).toFixed(3)})`;
       drawRibbon(
         geom.contactMinX + innerInset,
         geom.contactMaxX - innerInset,
-        0,
-        (gy, _by, taper) => gy - vehH * 0.036 * taper,
-        (gy, _by, taper) => gy + vehH * 0.01 * sizeScale * taper,
+        (gy, _by, taper) => gy - vehH * 0.038 * taper,
+        (gy, _by, taper) => gy + vehH * 0.008 * sizeScale * taper,
         dirShiftPx * 0.1
       );
 
-      ctx.fillStyle = `rgba(1, 2, 4, ${(0.95 * shadowFactor).toFixed(3)})`;
       for (const tc of (geom.tireContacts || []).slice(0, 4)) {
-        const rx = Math.max(8, tc.w * 0.58 * sizeScale);
-        const ry = Math.max(3, vehH * 0.021 * sizeScale);
+        const rxOuter = Math.max(8, tc.w * 0.56 * sizeScale);
+        const ryOuter = Math.max(3, vehH * 0.019 * sizeScale);
+        const rxCore = Math.max(5, tc.w * 0.40 * sizeScale);
+        const ryCore = Math.max(1.8, vehH * 0.009 * sizeScale);
         const cx = padX + tc.cx + dirShiftPx * 0.08;
-        const cy = tc.contactY + distPx + ry * 0.12;
+        const cy = tc.contactY + distPx + ryOuter * 0.08;
         const lx0 = Math.max(0, tc.startX);
         const lx1 = Math.min(w - 1, tc.endX);
         const angleRad = Math.max(
           -0.32,
           Math.min(0.32, Math.atan2(geom.groundY[lx1] - geom.groundY[lx0], Math.max(1, lx1 - lx0)))
         );
+
+        ctx.fillStyle = `rgba(2, 3, 6, ${(0.88 * shadowFactor).toFixed(3)})`;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, angleRad, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, rxOuter, ryOuter, angleRad, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, 0.98 * shadowFactor).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 0.5, rxCore, ryCore, angleRad, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

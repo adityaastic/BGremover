@@ -80,7 +80,14 @@ export async function POST(request) {
       };
     } catch {}
 
-    let realism = { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true };
+    let realism = {
+      shadowIntensity: 84,
+      reflectionIntensity: 48,
+      reflectionBlur: 2,
+      reflectionFade: 60,
+      lightReflectionIntensity: 68,
+      matchLighting: true,
+    };
     try {
       const parsedR = JSON.parse(String(formData.get('realism') || '{}'));
       realism = { ...realism, ...parsedR };

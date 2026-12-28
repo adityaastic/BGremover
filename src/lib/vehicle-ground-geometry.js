@@ -117,9 +117,9 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     hull.push(p);
   }
 
-  // 3. Separate true tire-to-floor ground segments from steep bumper overhangs at left/right ends
-  // A realistic 3/4 car floor plane slope is almost always <= 0.38 rad (~21 deg).
-  // Bumper nose / rear overhangs rise sharply (|dy/dx| > 0.42).
+  // 3. Separate true tire-to-floor ground segments from vertical/steep bumper & tire sidewall curves at extreme ends.
+  // Wide-angle 3/4 dealership photos routinely have a true front-to-rear tire floor slope up to ~0.65 (33 deg)
+  // and a vertical rise up to ~38% of vehH — NEVER trim those! Only trim steep vertical bumper/fender edges (slope > 0.78).
   let leftIdx = 0;
   let rightIdx = Math.max(0, hull.length - 1);
 
@@ -127,9 +127,10 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     const a = hull[leftIdx];
     const b = hull[leftIdx + 1];
     const dx = Math.max(1, b.x - a.x);
-    const slope = (b.y - a.y) / dx; // positive means stepping down from bumper to front tire
+    const slope = (b.y - a.y) / dx; // positive = stepping down from left edge toward front tire
     const distFromLowest = maxY - a.y;
-    if (slope > 0.36 || (distFromLowest > vehH * 0.22 && slope > 0.16)) {
+    const isShortEndCap = dx < vehW * 0.16;
+    if (slope > 0.78 || (isShortEndCap && slope > 0.55 && distFromLowest > vehH * 0.18)) {
       leftIdx++;
     } else {
       break;
@@ -140,9 +141,10 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     const a = hull[rightIdx - 1];
     const b = hull[rightIdx];
     const dx = Math.max(1, b.x - a.x);
-    const slope = (a.y - b.y) / dx; // positive means stepping up from rear tire to rear bumper
+    const slope = (a.y - b.y) / dx; // positive = stepping up from tire toward right bumper/fender
     const distFromLowest = maxY - b.y;
-    if (slope > 0.36 || (distFromLowest > vehH * 0.24 && slope > 0.16)) {
+    const isShortEndCap = dx < vehW * 0.16;
+    if (slope > 0.78 || (isShortEndCap && slope > 0.55 && distFromLowest > vehH * 0.18)) {
       rightIdx--;
     } else {
       break;
@@ -154,25 +156,23 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
   const contactMaxX = groundHull.length ? groundHull[groundHull.length - 1].x : maxX;
 
   // 4. Interpolate continuous perspective ground plane groundY[x] across [minX..maxX]
-  // Within [contactMinX..contactMaxX], follow the piecewise-linear groundHull.
-  // Outside (under front/rear bumper overhangs), extrapolate gently along the adjacent ground slope
-  // (damped so shadows stay tightly grounded under overhanging bumpers without shooting down).
+  // Within [contactMinX..contactMaxX], follow the piecewise-linear groundHull (exact 3D perspective line between tires).
+  // Outside (under extreme left/right nose/tail overhangs), follow the adjacent ground slope gently.
   const groundY = new Float32Array(width);
   groundY.fill(maxY);
 
   if (groundHull.length === 1) {
     groundY.fill(groundHull[0].y);
   } else if (groundHull.length >= 2) {
-    // Compute damped left & right extension slopes
     const first = groundHull[0];
     const second = groundHull[1];
     const rawLeftSlope = (second.y - first.y) / Math.max(1, second.x - first.x);
-    const leftSlope = Math.max(-0.22, Math.min(0.22, rawLeftSlope * 0.55));
+    const leftSlope = Math.max(-0.45, Math.min(0.45, rawLeftSlope * 0.72));
 
     const prevLast = groundHull[groundHull.length - 2];
     const last = groundHull[groundHull.length - 1];
     const rawRightSlope = (last.y - prevLast.y) / Math.max(1, last.x - prevLast.x);
-    const rightSlope = Math.max(-0.22, Math.min(0.22, rawRightSlope * 0.55));
+    const rightSlope = Math.max(-0.45, Math.min(0.45, rawRightSlope * 0.72));
 
     let seg = 0;
     for (let x = 0; x < width; x++) {

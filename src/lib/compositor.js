@@ -470,6 +470,7 @@ async function applyShowroomLightReflectionsOnVehicle(vehiclePng, bgLights, real
   const yGlassEnd = Math.min(height - 1, Math.round(minY + vehH * 0.50));
   const xInsetL = minX + vehW * 0.08;
   const xInsetR = minX + vehW * 0.92;
+  const glassBoost = Math.min(0.76, glassMaxBlend * 1.38);
 
   for (let y = minY; y <= yGlassEnd; y++) {
     const relY = (y - minY) / vehH;
@@ -491,21 +492,20 @@ async function applyShowroomLightReflectionsOnVehicle(vehiclePng, bgLights, real
       let screenAmt = 0;
 
       // 1. Crisp studio LED tube reflection inside tinted dark/medium cabin windows
-      if (y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.38 && sat < 0.28) {
+      if (y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.40 && sat < 0.30) {
         const tubeAlpha = tubeMask[idx + 3] / 255;
         if (tubeAlpha > 0.02) {
-          const glassWeight = lum < 0.24 ? 1 : Math.max(0, (0.38 - lum) / 0.14);
+          const glassWeight = lum < 0.25 ? 1 : Math.max(0, (0.40 - lum) / 0.15);
           const vertFade = relY > 0.40 ? Math.max(0, (0.50 - relY) / 0.10) : 1;
-          screenAmt = Math.max(screenAmt, tubeAlpha * glassWeight * vertFade * glassMaxBlend);
+          screenAmt = Math.max(screenAmt, tubeAlpha * glassWeight * vertFade * glassBoost);
         }
       }
 
-      // 2. Subtle overhead ceiling softbox sheen on upper glossy bodywork (roof / upper hood / C-pillar)
-      if (relY < 0.36 && lum > 0.14 && lum < 0.90) {
-        const topFalloff = Math.pow(1 - relY / 0.36, 1.85);
-        // Stronger gently along top-facing mid/bright paint, softer on very dark shadows
-        const paintGloss = Math.min(1, (lum - 0.12) / 0.45);
-        screenAmt = Math.max(screenAmt, topFalloff * paintGloss * bodyMaxBlend);
+      // 2. Crisp overhead ceiling softbox sheen on upper glossy bodywork (roof / upper hood / C-pillar)
+      if (relY < 0.36 && lum > 0.14 && lum < 0.92) {
+        const topFalloff = Math.pow(1 - relY / 0.36, 1.75);
+        const paintGloss = Math.min(1, (lum - 0.12) / 0.42);
+        screenAmt = Math.max(screenAmt, topFalloff * paintGloss * (bodyMaxBlend * 1.25));
       }
 
       if (screenAmt > 0.004) {
@@ -542,27 +542,29 @@ async function harmonizeVehicleLighting(vehiclePng, bgBuf) {
       255;
 
     const diff = bgLum - vehLum;
-    const brightness = Math.max(0.93, Math.min(1.06, 1 + diff * 0.14));
-    const saturation = bgLum < 0.25 ? 0.96 : 1.01;
+    const brightness = Math.max(0.95, Math.min(1.05, 1 + diff * 0.10));
+    const saturation = bgLum < 0.25 ? 0.98 : 1.05;
 
-    if (Math.abs(brightness - 1) < 0.015 && Math.abs(saturation - 1) < 0.015) {
-      return vehiclePng;
-    }
-
-    return sharp(vehiclePng).modulate({ brightness, saturation }).png().toBuffer();
+    // Subtle showroom micro-contrast (deepens rubber/grille blacks slightly, keeps paint glossy)
+    return sharp(vehiclePng)
+      .linear(1.06, -6)
+      .modulate({ brightness, saturation })
+      .png()
+      .toBuffer();
   } catch {
     return vehiclePng;
   }
 }
 
 /**
- * 3-Layer Perspective-Tracked Dealership Showroom Car Shadow (Lallier Vimont Standard):
- *  Layer A — Subtle Soft Ambient Floor Spill (gentle concrete darkening tucked tightly around base)
- *  Layer B — Perspective-Tracked Undercarriage Umbra (hugs exact 3/4 chassis cavity & ground slope)
- *  Layer C — Soft Pitch-Black Tire Contact Cushions (zero floating gap, zero stray overhang lines)
+ * 3-Layer Perspective-Tracked Dealership Showroom Car Shadow (Lallier Vimont v5):
+ * Returns TWO separate compositing layers so the glossy concrete floor reflection
+ * sits physically BETWEEN the soft floor shadow and the razor-dark tire contact occlusion:
+ *  - ambientBuf (BELOW reflection): Full-width overhead drop shadow + deep bumper/undercarriage umbra
+ *  - contactBuf (ABOVE reflection): Pitch-black tire contact cushions + tight inner chassis crease
  */
 async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, realism = {}, clipBottomY = canvasH) {
-  const intensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 82)));
+  const intensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
   const factor = intensity / 100;
   if (factor <= 0.02) return null;
 
@@ -584,22 +586,23 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     const leftBound = Math.max(minX, Math.round(xStart - padX));
     const rightBound = Math.min(maxX, Math.round(xEnd + padX));
     const span = Math.max(1, rightBound - leftBound);
-    const samples = 48;
+    const samples = 56;
     const upper = [];
     const lower = [];
 
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
-      const lx = Math.max(0, Math.min(footprint.width - 1, Math.round(leftBound + span * t)));
+      const rawLx = Math.round(leftBound + span * t);
+      const lx = Math.max(0, Math.min(footprint.width - 1, rawLx));
       const gy = vehRect.top + (groundY ? groundY[lx] : footprint.maxY) + distPx;
       const by =
         bottomY && bottomY[lx] !== -1
           ? vehRect.top + bottomY[lx] + distPx
           : gy;
 
-      // Smooth rounded end taper so shadows never form harsh pointed tips
-      const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.55);
-      const cx = vehRect.left + lx + shiftX;
+      // Smooth rounded end taper so shadows never form harsh pointed tips or whiskers
+      const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.65);
+      const cx = vehRect.left + rawLx + shiftX;
 
       const yTop = Math.min(gy - 1, topFn(gy, by, taper, t));
       const yBot = Math.max(gy + 0.5, botFn(gy, by, taper, t));
@@ -610,50 +613,57 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     return `M ${upper.join(' L ')} L ${lower.reverse().join(' L ')} Z`;
   };
 
-  // Layer A: Soft subtle ambient studio floor spill — stays tight to the floor plane (no hanging smudge)
+  // Layer A (BELOW reflection): Soft tucked ambient floor shadow (strictly inside car footprint — ZERO side whiskers, ZERO hanging soot cloud!)
+  const outerInset = Math.round(vehW * 0.025);
   const penumbraD = buildRibbonPath(
-    cMinX,
-    cMaxX,
-    vehW * 0.03 * sizeScale,
-    (gy, _by, taper) => gy - vehH * 0.08 * sizeScale * taper,
-    (gy, _by, taper) => gy + vehH * 0.034 * sizeScale * taper,
+    minX + outerInset,
+    maxX - outerInset,
+    0,
+    (gy, by, taper) => Math.min(gy - vehH * 0.085 * sizeScale * taper, by - vehH * 0.015 * taper),
+    (gy, _by, taper) => gy + vehH * 0.026 * sizeScale * taper,
     dirShiftPx
   );
 
-  // Layer B: Velvety undercarriage umbra — tucked right under bumper, rocker & wheel wells along 3/4 slope
+  // Layer B (BELOW reflection): Deep velvety undercarriage cavity umbra (hugs the underside tightly without spilling below rear wheel!)
+  const umbraInset = Math.round(vehW * 0.032);
   const umbraD = buildRibbonPath(
-    cMinX,
-    cMaxX,
-    vehW * 0.01 * sizeScale,
-    (gy, by, taper) => Math.min(gy - vehH * 0.072 * taper, by - vehH * 0.02 * taper),
-    (gy, _by, taper) => gy + vehH * 0.022 * sizeScale * taper,
-    dirShiftPx * 0.35
+    minX + umbraInset,
+    maxX - umbraInset,
+    0,
+    (gy, by, taper) => Math.min(gy - vehH * 0.075 * taper, by - vehH * 0.01 * taper),
+    (gy, _by, taper) => gy + vehH * 0.013 * sizeScale * taper,
+    dirShiftPx * 0.3
   );
 
-  // Layer C: Smooth tire-to-concrete contact occlusion cushions (NO sharp horizontal overhanging wire!)
-  const innerInset = Math.round(Math.max(0, (cMaxX - cMinX) * 0.028));
+  // Layer C (ABOVE reflection): Razor-grounded inner-chassis crease + pitch-black tire contact cushions
+  const innerInset = Math.round(Math.max(0, (cMaxX - cMinX) * 0.03));
   const chassisAoD = buildRibbonPath(
     cMinX + innerInset,
     cMaxX - innerInset,
     0,
-    (gy, _by, taper) => gy - vehH * 0.036 * taper,
-    (gy, _by, taper) => gy + vehH * 0.01 * sizeScale * taper,
+    (gy, _by, taper) => gy - vehH * 0.038 * taper,
+    (gy, _by, taper) => gy + vehH * 0.008 * sizeScale * taper,
     dirShiftPx * 0.1
   );
 
   const tireShapes = (footprint.tireContacts || [])
     .slice(0, 4)
     .map((tc) => {
-      const rx = Math.max(12, Math.round(tc.w * 0.58 * sizeScale));
-      const ry = Math.max(5, Math.round(vehH * 0.021 * sizeScale));
+      const rxOuter = Math.max(12, Math.round(tc.w * 0.56 * sizeScale));
+      const ryOuter = Math.max(5, Math.round(vehH * 0.019 * sizeScale));
+      const rxCore = Math.max(9, Math.round(tc.w * 0.40 * sizeScale));
+      const ryCore = Math.max(2.5, Math.round(vehH * 0.009 * sizeScale));
       const cx = Math.round(vehRect.left + tc.cx + dirShiftPx * 0.08);
-      const cy = Math.round(vehRect.top + tc.contactY + distPx + ry * 0.12);
+      const cy = Math.round(vehRect.top + tc.contactY + distPx + ryOuter * 0.08);
       const lx0 = Math.max(0, tc.startX);
       const lx1 = Math.min(footprint.width - 1, tc.endX);
       const dy = groundY ? groundY[lx1] - groundY[lx0] : 0;
       const dx = Math.max(1, lx1 - lx0);
       const angleDeg = Math.max(-18, Math.min(18, (Math.atan2(dy, dx) * 180) / Math.PI));
-      return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy})" fill="#010204" fill-opacity="${(0.95 * factor).toFixed(3)}"/>`;
+      return `
+        <ellipse cx="${cx}" cy="${cy}" rx="${rxOuter}" ry="${ryOuter}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy})" fill="#020306" fill-opacity="${(0.88 * factor).toFixed(3)}"/>
+        <ellipse cx="${cx}" cy="${cy - 1}" rx="${rxCore}" ry="${ryCore}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy - 1})" fill="#000000" fill-opacity="${Math.min(1, 0.98 * factor).toFixed(3)}"/>
+      `;
     })
     .join('\n      ');
 
@@ -666,14 +676,14 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     </g>
   </svg>`;
 
-  const sigmaPenumbra = Math.max(10, Math.min(44, Math.round(canvasW * 0.022 * blurScale)));
-  const sigmaUmbra = Math.max(6, Math.min(24, Math.round(canvasW * 0.011 * blurScale)));
-  const sigmaContact = Math.max(3.5, Math.min(11, Number((canvasW * 0.0048 * Math.min(1.4, blurScale)).toFixed(1))));
+  const sigmaPenumbra = Math.max(11, Math.min(36, Math.round(canvasW * 0.018 * blurScale)));
+  const sigmaUmbra = Math.max(5.5, Math.min(18, Math.round(canvasW * 0.0085 * blurScale)));
+  const sigmaContact = Math.max(2.4, Math.min(8.5, Number((canvasW * 0.0034 * Math.min(1.3, blurScale)).toFixed(1))));
 
   const [penumbraPng, umbraPng, contactPng] = await Promise.all([
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${penumbraD}" fill="#080C14" fill-opacity="${(0.28 * factor).toFixed(3)}"/>`)
+        wrapSvg(`<path d="${penumbraD}" fill="#070B13" fill-opacity="${(0.24 * factor).toFixed(3)}"/>`)
       )
     )
       .blur(sigmaPenumbra)
@@ -681,7 +691,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       .toBuffer(),
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${umbraD}" fill="#04060A" fill-opacity="${(0.75 * factor).toFixed(3)}"/>`)
+        wrapSvg(`<path d="${umbraD}" fill="#030509" fill-opacity="${(0.76 * factor).toFixed(3)}"/>`)
       )
     )
       .blur(sigmaUmbra)
@@ -690,7 +700,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     sharp(
       Buffer.from(
         wrapSvg(`
-          <path d="${chassisAoD}" fill="#010204" fill-opacity="${(0.78 * factor).toFixed(3)}"/>
+          <path d="${chassisAoD}" fill="#010204" fill-opacity="${(0.82 * factor).toFixed(3)}"/>
           ${tireShapes}
         `)
       )
@@ -700,22 +710,24 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       .toBuffer(),
   ]);
 
-  return sharp({
+  const ambientBuf = await sharp({
     create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
   })
     .composite([
       { input: penumbraPng, left: 0, top: 0 },
       { input: umbraPng, left: 0, top: 0 },
-      { input: contactPng, left: 0, top: 0 },
     ])
     .png()
     .toBuffer();
+
+  return { ambientBuf, contactBuf: contactPng };
 }
 
 /**
- * Perspective-Grounded Polished Concrete Floor Reflection (Lallier Vimont Standard):
- * Mirrors each vertical column x directly across its own perspective ground line groundY[x]
- * so the lower bumper, grille, and both front & rear wheels reflect crisply onto the epoxy floor.
+ * Dual-Sharpness Perspective-Grounded Glossy Epoxy Concrete Reflection (Lallier Vimont v5):
+ * Physically simulates glossy polished concrete with progressive depth roughness:
+ *  - Near Pass (0..52% depth): Razor-crisp mirror blur (~0.8px) preserving wheel spokes, tire tread, bumper & headlights
+ *  - Far Pass (20..100% depth): Smooth concrete roughness blur (~3.8px) fading seamlessly into the marble floor
  */
 async function buildShowroomReflectionOverlay(
   resizedVehicle,
@@ -726,13 +738,12 @@ async function buildShowroomReflectionOverlay(
   realism = {},
   clipBottomY = canvasH
 ) {
-  const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 32)));
-  // Calibrated so Subtle (~32%) produces crisp, soft concrete showroom reflection (~0.33 pre-blur)
-  const maxOpacity = Math.max(0, Math.min(0.62, (reflectionIntensity / 100) * 1.05));
+  const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 48)));
+  const maxOpacity = Math.max(0, Math.min(0.68, (reflectionIntensity / 100) * 0.84));
   if (maxOpacity <= 0.015) return null;
 
-  const reflBlur = Math.max(1.2, Math.min(10, Number(realism?.reflectionBlur ?? 2.4)));
-  const fadeExp = Math.max(0.8, Math.min(2.6, Number(realism?.reflectionFade ?? 68) / 56));
+  const reflBlur = Math.max(0.8, Math.min(10, Number(realism?.reflectionBlur ?? 2.0)));
+  const fadeExp = Math.max(0.95, Math.min(2.6, Number(realism?.reflectionFade ?? 60) / 44));
   const offsetY = Math.round((Number(realism?.reflectionOffset ?? 0) / 100) * footprint.vehH);
 
   const { data: srcRgba, info } = await sharp(resizedVehicle)
@@ -744,7 +755,7 @@ async function buildShowroomReflectionOverlay(
   const sh = info.height;
   const vehW = footprint.maxX - footprint.minX + 1;
   const vehH = footprint.vehH || footprint.maxY - footprint.minY + 1;
-  const reflDepth = Math.max(24, Math.round(vehH * 0.42));
+  const reflDepth = Math.max(32, Math.round(vehH * 0.50));
   if (vehW < 20 || reflDepth < 16) return null;
 
   let minGroundY = sh;
@@ -758,19 +769,21 @@ async function buildShowroomReflectionOverlay(
   const outLeft = vehRect.left + footprint.minX;
   const outTop = Math.floor(vehRect.top + minGroundY) - 4 + offsetY;
   const outW = vehW;
-  const outH = Math.ceil(maxGroundY - minGroundY) + reflDepth + 8;
+  const outH = Math.ceil(maxGroundY - minGroundY) + reflDepth + 10;
   if (outW <= 4 || outH <= 4) return null;
 
-  const outBuf = Buffer.alloc(outW * outH * 4);
+  const nearBuf = Buffer.alloc(outW * outH * 4);
+  const farBuf = Buffer.alloc(outW * outH * 4);
 
   for (let lx = footprint.minX; lx <= footprint.maxX; lx++) {
     const ox = lx - footprint.minX;
     const gy = footprint.groundY ? footprint.groundY[lx] : footprint.maxY;
     const hNorm = ox / Math.max(1, vehW - 1);
-    const hFade = hNorm < 0.03 ? hNorm / 0.03 : hNorm > 0.97 ? (1 - hNorm) / 0.03 : 1;
+    const hFade = hNorm < 0.025 ? hNorm / 0.025 : hNorm > 0.975 ? (1 - hNorm) / 0.025 : 1;
 
     for (let dy = 0; dy < reflDepth; dy++) {
-      const sy = Math.round(gy - dy * 1.12);
+      // Near 1:1 perspective vertical mirror so tires & bumper reflections stay true-to-form
+      const sy = Math.round(gy - dy * 1.04);
       if (sy < 0 || sy >= sh) continue;
 
       const srcIdx = (sy * sw + lx) * 4;
@@ -780,25 +793,67 @@ async function buildShowroomReflectionOverlay(
       const oy = Math.round(vehRect.top + gy + dy + offsetY) - outTop;
       if (oy < 0 || oy >= outH) continue;
 
-      const t = 1 - dy / Math.max(1, reflDepth - 1);
-      const fade = maxOpacity * hFade * Math.pow(t, fadeExp);
-      const outA = Math.round(srcA * fade);
-      if (outA <= 1) continue;
+      const p = dy / Math.max(1, reflDepth - 1); // 0 at contact -> 1 at far tail
+      const t = 1 - p;
+
+      // Fresnel boost: bright paint/chrome/lights gleam stronger on polished concrete
+      const r0 = srcRgba[srcIdx];
+      const g0 = srcRgba[srcIdx + 1];
+      const b0 = srcRgba[srcIdx + 2];
+      const lum = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
+      const fresnelLift = 0.94 + lum * 0.24;
+
+      const totalFade = Math.min(0.82, maxOpacity * fresnelLift) * hFade * Math.pow(t, fadeExp);
+      const baseA = srcA * totalFade;
+      if (baseA <= 1.5) continue;
+
+      // Preserve rich true vehicle color (only 8% concrete desaturation + crisp contrast)
+      const gray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+      const rr = Math.min(255, Math.round((r0 * 0.92 + gray * 0.08) * 1.03));
+      const rg = Math.min(255, Math.round((g0 * 0.92 + gray * 0.08) * 1.03));
+      const rb = Math.min(255, Math.round((b0 * 0.93 + gray * 0.07) * 1.04));
+
+      // Smooth depth crossfade between crisp near pass (0..52%) and soft far pass (20..100%)
+      const farRatio = p <= 0.18 ? 0 : p >= 0.54 ? 1 : (p - 0.18) / 0.36;
+      const nearRatio = 1 - farRatio;
 
       const dstIdx = (oy * outW + ox) * 4;
-      const r = srcRgba[srcIdx];
-      const g = srcRgba[srcIdx + 1];
-      const b = srcRgba[srcIdx + 2];
-      const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-      outBuf[dstIdx] = Math.round(r * 0.80 + gray * 0.20);
-      outBuf[dstIdx + 1] = Math.round(g * 0.80 + gray * 0.20);
-      outBuf[dstIdx + 2] = Math.round(b * 0.82 + gray * 0.18);
-      outBuf[dstIdx + 3] = outA;
+      if (nearRatio > 0.01) {
+        nearBuf[dstIdx] = rr;
+        nearBuf[dstIdx + 1] = rg;
+        nearBuf[dstIdx + 2] = rb;
+        nearBuf[dstIdx + 3] = Math.min(255, Math.round(baseA * nearRatio));
+      }
+      if (farRatio > 0.01) {
+        farBuf[dstIdx] = rr;
+        farBuf[dstIdx + 1] = rg;
+        farBuf[dstIdx + 2] = rb;
+        farBuf[dstIdx + 3] = Math.min(255, Math.round(baseA * farRatio));
+      }
     }
   }
 
-  const reflPng = await sharp(outBuf, { raw: { width: outW, height: outH, channels: 4 } })
-    .blur(Math.max(1.2, reflBlur))
+  const nearSigma = Math.max(0.6, Math.min(3.0, Number((reflBlur * 0.42).toFixed(2))));
+  const farSigma = Math.max(2.2, Math.min(12.0, Number((reflBlur * 1.95).toFixed(2))));
+
+  const [nearPng, farPng] = await Promise.all([
+    sharp(nearBuf, { raw: { width: outW, height: outH, channels: 4 } })
+      .blur(nearSigma)
+      .png()
+      .toBuffer(),
+    sharp(farBuf, { raw: { width: outW, height: outH, channels: 4 } })
+      .blur(farSigma)
+      .png()
+      .toBuffer(),
+  ]);
+
+  const reflPng = await sharp({
+    create: { width: outW, height: outH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([
+      { input: farPng, left: 0, top: 0 },
+      { input: nearPng, left: 0, top: 0 },
+    ])
     .png()
     .toBuffer();
 
@@ -958,7 +1013,14 @@ export async function compositeVehicleImage({
   bgColor = '#FFFFFF',
   bgTransform = { x: 0, y: 0, scale: 1 },
   transform = { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 },
-  realism = { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+  realism = {
+    shadowIntensity: 84,
+    reflectionIntensity: 48,
+    reflectionBlur: 2,
+    reflectionFade: 60,
+    lightReflectionIntensity: 68,
+    matchLighting: true,
+  },
   material = null,
   branding = null,
   quality = 'hd', // '500kb' | 'hd'
@@ -1136,9 +1198,9 @@ export async function compositeVehicleImage({
     workH = rotMeta.height || workH;
   }
 
-  // Fit product preserving exact original proportions (zero distortion!)
-  const effectiveScale = hasBackground ? scale * 0.86 : scale;
-  const fitRatio = Math.min((canvasW * 0.88) / workW, (canvasH * 0.68) / workH) * effectiveScale;
+  // Fit product preserving exact original proportions with heroic dealership showroom presence
+  const effectiveScale = hasBackground ? scale * 0.94 : scale;
+  const fitRatio = Math.min((canvasW * 0.92) / workW, (canvasH * 0.72) / workH) * effectiveScale;
   const targetW = Math.max(32, Math.round(workW * fitRatio));
   const targetH = Math.max(32, Math.round(workH * fitRatio));
 
@@ -1152,14 +1214,14 @@ export async function compositeVehicleImage({
   if (hasBackground && bgCanvasPng && realism?.matchLighting !== false) {
     resizedVehicle = await harmonizeVehicleLighting(resizedVehicle, bgCanvasPng);
   }
-  if (hasBackground && bgLights && Number(realism?.lightReflectionIntensity ?? 65) > 0) {
+  if (hasBackground && bgLights && Number(realism?.lightReflectionIntensity ?? 68) > 0) {
     resizedVehicle = await applyShowroomLightReflectionsOnVehicle(resizedVehicle, bgLights, realism);
   }
 
   const hasBottomBanner =
     presetMeta?.category === 'Dealership' || Boolean(branding?.enabled && branding?.bannerEnabled);
   const clipBottomY = hasBottomBanner ? Math.round(canvasH * 0.88) : canvasH;
-  const defaultFloorOffsetY = hasBackground ? (hasBottomBanner ? 0.035 : 0.08) : 0;
+  const defaultFloorOffsetY = hasBackground ? (hasBottomBanner ? 0.05 : 0.09) : 0;
 
   const left = Math.round((canvasW - targetW) / 2 + offsetX * canvasW);
   const top = Math.round((canvasH - targetH) / 2 + (offsetY + defaultFloorOffsetY) * canvasH);
@@ -1216,8 +1278,8 @@ export async function compositeVehicleImage({
   let reflectionLayer = null;
 
   if (hasBackground && overlayBuf) {
-    const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 82)));
-    const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 32)));
+    const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
+    const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 48)));
     const lightReflIntensity = Math.max(0, Math.min(100, Number(realism?.lightReflectionIntensity ?? 65)));
 
     if (bgLights && lightReflIntensity > 0) {
@@ -1237,6 +1299,18 @@ export async function compositeVehicleImage({
       const footprint = await analyzeVehicleFootprint(resizedVehicle);
       const vehRect = { left, top };
 
+      let shadowParts = null;
+      if (shadowIntensity > 0) {
+        shadowParts = await buildGroundShadowOverlay(
+          canvasW,
+          canvasH,
+          vehRect,
+          footprint,
+          realism,
+          clipBottomY
+        );
+      }
+
       if (reflectionIntensity > 0) {
         reflectionLayer = await buildShowroomReflectionOverlay(
           resizedVehicle,
@@ -1249,23 +1323,22 @@ export async function compositeVehicleImage({
         );
       }
 
-      if (shadowIntensity > 0) {
-        const shadowBuf = await buildGroundShadowOverlay(
-          canvasW,
-          canvasH,
-          vehRect,
-          footprint,
-          realism,
-          clipBottomY
-        );
-        if (shadowBuf) layers.push({ input: shadowBuf, left: 0, top: 0 });
+      // Exact physical showroom layer stack:
+      // 1. Ambient full-width drop shadow & bumper umbra (darkens floor)
+      // 2. Dual-sharpness glossy floor reflection (gleams cleanly over soft floor shadow)
+      // 3. Pitch-black tire contact occlusion & inner chassis crease (locks tires onto concrete)
+      if (shadowParts?.ambientBuf) {
+        layers.push({ input: shadowParts.ambientBuf, left: 0, top: 0 });
+      }
+      if (reflectionLayer) {
+        layers.push(reflectionLayer);
+      }
+      if (shadowParts?.contactBuf) {
+        layers.push({ input: shadowParts.contactBuf, left: 0, top: 0 });
       }
     }
   }
 
-  if (reflectionLayer) {
-    layers.unshift(reflectionLayer);
-  }
   if (floorLightLayer) {
     layers.unshift(floorLightLayer);
   }
