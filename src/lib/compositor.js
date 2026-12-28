@@ -3,10 +3,33 @@ import path from 'path';
 import sharp from 'sharp';
 import { getBuiltinBackgroundById } from './backgrounds.js';
 import { getSolidBackgroundById } from './studio-presets.js';
-import { analyzeVehicleGroundGeometry } from './vehicle-ground-geometry.js';
+import {
+  analyzeVehicleGroundGeometry,
+  extractVehicleLowerPaintProfile,
+} from './vehicle-ground-geometry.js';
 import { detectShowroomLights } from './showroom-lighting.js';
 
 const FREE_MAX_DOWNLOAD_BYTES = 500 * 1024; // 500 KB free-tier export cap
+
+// Lightweight LRU cache for built-in showroom backgrounds (2x-3x faster exports & bulk batches)
+const STATIC_ASSET_CACHE = new Map();
+const MAX_STATIC_CACHE = 24;
+
+function getCachedStaticAsset(key) {
+  if (!STATIC_ASSET_CACHE.has(key)) return null;
+  const val = STATIC_ASSET_CACHE.get(key);
+  STATIC_ASSET_CACHE.delete(key);
+  STATIC_ASSET_CACHE.set(key, val);
+  return val;
+}
+
+function setCachedStaticAsset(key, val) {
+  if (STATIC_ASSET_CACHE.size >= MAX_STATIC_CACHE) {
+    const oldest = STATIC_ASSET_CACHE.keys().next().value;
+    STATIC_ASSET_CACHE.delete(oldest);
+  }
+  STATIC_ASSET_CACHE.set(key, val);
+}
 
 function escapeXml(str = '') {
   return String(str)
@@ -21,12 +44,16 @@ async function loadImageBufferFromUrl(url) {
   if (!url) return null;
 
   if (url.startsWith('/backgrounds/') || url.startsWith('/images/')) {
+    const cached = getCachedStaticAsset(url);
+    if (cached) return cached;
     const safePath = path.resolve(process.cwd(), 'public', url.replace(/^\/+/, ''));
     const publicRoot = path.resolve(process.cwd(), 'public');
     if (!safePath.startsWith(publicRoot + path.sep)) {
       throw new Error('Invalid local asset path.');
     }
-    return fs.readFile(safePath);
+    const buf = await fs.readFile(safePath);
+    setCachedStaticAsset(url, buf);
+    return buf;
   }
 
   if (url.startsWith('/api/uploads/')) {
@@ -807,11 +834,15 @@ async function buildShowroomReflectionOverlay(
       const baseA = srcA * totalFade;
       if (baseA <= 1.5) continue;
 
-      // Preserve rich true vehicle color (only 8% concrete desaturation + crisp contrast)
+      // Preserve exact true vehicle paint color & glossy chroma in reflection (scaled by colorReflectionIntensity)
+      const colorFactor = Math.max(0, Math.min(100, Number(realism?.colorReflectionIntensity ?? 75))) / 100;
       const gray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
-      const rr = Math.min(255, Math.round((r0 * 0.92 + gray * 0.08) * 1.03));
-      const rg = Math.min(255, Math.round((g0 * 0.92 + gray * 0.08) * 1.03));
-      const rb = Math.min(255, Math.round((b0 * 0.93 + gray * 0.07) * 1.04));
+      // 0% colorReflection -> classic subtle concrete desat (0.78); 75..100% -> 100%+ exact true paint chroma!
+      const satGain = 0.78 + colorFactor * 0.42;
+      const lumGain = 1.02 + colorFactor * 0.04;
+      const rr = Math.max(0, Math.min(255, Math.round((gray + (r0 - gray) * satGain) * lumGain)));
+      const rg = Math.max(0, Math.min(255, Math.round((gray + (g0 - gray) * satGain) * lumGain)));
+      const rb = Math.max(0, Math.min(255, Math.round((gray + (b0 - gray) * satGain) * lumGain)));
 
       // Smooth depth crossfade between crisp near pass (0..52%) and soft far pass (20..100%)
       const farRatio = p <= 0.18 ? 0 : p >= 0.54 ? 1 : (p - 0.18) / 0.36;
@@ -869,6 +900,134 @@ async function buildShowroomReflectionOverlay(
   let clipped = reflPng;
   if (cropLeft > 0 || cropTop > 0 || visW < outW || visH < outH) {
     clipped = await sharp(reflPng)
+      .extract({ left: cropLeft, top: cropTop, width: visW, height: visH })
+      .png()
+      .toBuffer();
+  }
+
+  return { input: clipped, left: pasteLeft, top: pasteTop };
+}
+
+/**
+ * In-Shadow Exact Car Paint Color Reflection / GI Floor Bounce:
+ * Projects the car's exact lower-body paint & headlight colors directly INTO the shadowed floor pool
+ * beneath the bumpers, rocker panels, and doors so the shadow carries authentic color reflection
+ * (e.g. crimson bounce under a red car, sapphire sheen under a blue car, pearl glow under a white car).
+ */
+async function buildInShadowColorReflectionOverlay(
+  resizedVehicle,
+  vehRect,
+  footprint,
+  canvasW,
+  canvasH,
+  realism = {},
+  clipBottomY = canvasH
+) {
+  const colorIntensity = Math.max(0, Math.min(100, Number(realism?.colorReflectionIntensity ?? 75)));
+  const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
+  const factor = (colorIntensity / 100) * Math.max(0.35, shadowIntensity / 100);
+  if (factor <= 0.03) return null;
+
+  const { data: srcRgba, info } = await sharp(resizedVehicle)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const sw = info.width;
+  const sh = info.height;
+  const vehW = footprint.maxX - footprint.minX + 1;
+  const vehH = footprint.vehH || footprint.maxY - footprint.minY + 1;
+  if (vehW < 24 || vehH < 20) return null;
+
+  const paint = extractVehicleLowerPaintProfile(srcRgba, sw, sh, footprint);
+  const sizeScale = Math.max(0.65, Math.min(1.45, Number(realism?.shadowSize ?? 100) / 100));
+  const distPx = Math.round(((Number(realism?.shadowDistance ?? 1) - 1) / 100) * vehH * 0.35);
+
+  const upReach = Math.max(6, Math.round(vehH * 0.035));
+  const downReach = Math.max(16, Math.round(vehH * 0.135 * sizeScale));
+
+  let minGroundY = sh;
+  let maxGroundY = 0;
+  for (let x = footprint.minX; x <= footprint.maxX; x++) {
+    const gy = footprint.groundY ? footprint.groundY[x] : footprint.maxY;
+    if (gy < minGroundY) minGroundY = gy;
+    if (gy > maxGroundY) maxGroundY = gy;
+  }
+
+  const outLeft = vehRect.left + footprint.minX;
+  const outTop = Math.floor(vehRect.top + minGroundY + distPx) - upReach - 4;
+  const outW = vehW;
+  const outH = Math.ceil(maxGroundY - minGroundY) + upReach + downReach + 12;
+  if (outW <= 4 || outH <= 4) return null;
+
+  const buf = Buffer.alloc(outW * outH * 4);
+
+  for (let lx = footprint.minX; lx <= footprint.maxX; lx++) {
+    const pw = paint.paintWeight[lx];
+    if (pw <= 0.02) continue;
+
+    const ox = lx - footprint.minX;
+    const gy = (footprint.groundY ? footprint.groundY[lx] : footprint.maxY) + distPx;
+    const hNorm = ox / Math.max(1, vehW - 1);
+    const hTaper = Math.pow(Math.max(0, Math.sin(Math.PI * hNorm)), 0.45);
+
+    // Enrich sampled paint color slightly so the bounce stays true-hue inside dark shadows
+    const r0 = paint.paintR[lx];
+    const g0 = paint.paintG[lx];
+    const b0 = paint.paintB[lx];
+    const gray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+    const chroma = paint.paintChroma[lx];
+    const boost = 1.24;
+    const rr = Math.max(0, Math.min(255, Math.round(gray + (r0 - gray) * boost)));
+    const rg = Math.max(0, Math.min(255, Math.round(gray + (g0 - gray) * boost)));
+    const rb = Math.max(0, Math.min(255, Math.round(gray + (b0 - gray) * boost)));
+
+    // Colorful cars cast stronger visible hue bounce inside the shadow; white/silver cars cast soft luminous sheen
+    const chromaScale = 0.42 + Math.min(1, chroma * 2.4) * 0.58;
+    const colPeakAlpha = Math.min(0.46, 0.34 * factor * pw * hTaper * chromaScale);
+    if (colPeakAlpha <= 0.008) continue;
+
+    for (let dy = -upReach; dy <= downReach; dy++) {
+      const oy = Math.round(vehRect.top + gy + dy) - outTop;
+      if (oy < 0 || oy >= outH) continue;
+
+      let vFalloff;
+      if (dy < 0) {
+        vFalloff = Math.pow(1 + dy / Math.max(1, upReach), 1.4);
+      } else {
+        const t = 1 - dy / Math.max(1, downReach);
+        vFalloff = Math.pow(Math.max(0, t), 1.55);
+      }
+
+      const outA = Math.round(255 * colPeakAlpha * vFalloff);
+      if (outA <= 1) continue;
+
+      const idx = (oy * outW + ox) * 4;
+      buf[idx] = rr;
+      buf[idx + 1] = rg;
+      buf[idx + 2] = rb;
+      buf[idx + 3] = outA;
+    }
+  }
+
+  const bounceSigma = Math.max(6, Math.min(22, Number((canvasW * 0.0095).toFixed(1))));
+  const bouncePng = await sharp(buf, { raw: { width: outW, height: outH, channels: 4 } })
+    .blur(bounceSigma)
+    .png()
+    .toBuffer();
+
+  const cropLeft = Math.max(0, -outLeft);
+  const cropTop = Math.max(0, -outTop);
+  const pasteLeft = Math.max(0, outLeft);
+  const pasteTop = Math.max(0, outTop);
+  const visW = Math.min(outW - cropLeft, canvasW - pasteLeft);
+  const visH = Math.min(outH - cropTop, Math.round(clipBottomY) - pasteTop);
+
+  if (visW <= 4 || visH <= 4) return null;
+
+  let clipped = bouncePng;
+  if (cropLeft > 0 || cropTop > 0 || visW < outW || visH < outH) {
+    clipped = await sharp(bouncePng)
       .extract({ left: cropLeft, top: cropTop, width: visW, height: visH })
       .png()
       .toBuffer();
@@ -1279,56 +1438,66 @@ export async function compositeVehicleImage({
 
   if (hasBackground && overlayBuf) {
     const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
-    const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 48)));
-    const lightReflIntensity = Math.max(0, Math.min(100, Number(realism?.lightReflectionIntensity ?? 65)));
+    const reflectionIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 50)));
+    const colorReflIntensity = Math.max(0, Math.min(100, Number(realism?.colorReflectionIntensity ?? 75)));
+    const lightReflIntensity = Math.max(0, Math.min(100, Number(realism?.lightReflectionIntensity ?? 70)));
 
-    if (bgLights && lightReflIntensity > 0) {
-      const floorLightBuf = await buildFloorLightReflectionOverlay(
-        canvasW,
-        canvasH,
-        bgLights,
-        realism,
-        clipBottomY
-      );
-      if (floorLightBuf) {
-        floorLightLayer = { input: floorLightBuf, left: 0, top: 0, blend: 'screen' };
-      }
+    const needsFootprint = shadowIntensity > 0 || reflectionIntensity > 0 || colorReflIntensity > 0;
+    const [floorLightBuf, footprint] = await Promise.all([
+      bgLights && lightReflIntensity > 0
+        ? buildFloorLightReflectionOverlay(canvasW, canvasH, bgLights, realism, clipBottomY)
+        : Promise.resolve(null),
+      needsFootprint ? analyzeVehicleFootprint(resizedVehicle) : Promise.resolve(null),
+    ]);
+
+    if (floorLightBuf) {
+      floorLightLayer = { input: floorLightBuf, left: 0, top: 0, blend: 'screen' };
     }
 
-    if (shadowIntensity > 0 || reflectionIntensity > 0) {
-      const footprint = await analyzeVehicleFootprint(resizedVehicle);
+    if (footprint) {
       const vehRect = { left, top };
 
-      let shadowParts = null;
-      if (shadowIntensity > 0) {
-        shadowParts = await buildGroundShadowOverlay(
-          canvasW,
-          canvasH,
-          vehRect,
-          footprint,
-          realism,
-          clipBottomY
-        );
-      }
+      // Parallelized rendering of shadow, in-shadow exact color bounce, and dual-sharpness floor reflection
+      const [shadowParts, colorBounceLayer, reflLayer] = await Promise.all([
+        shadowIntensity > 0
+          ? buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, realism, clipBottomY)
+          : Promise.resolve(null),
+        colorReflIntensity > 0 && (shadowIntensity > 0 || reflectionIntensity > 0)
+          ? buildInShadowColorReflectionOverlay(
+              resizedVehicle,
+              vehRect,
+              footprint,
+              canvasW,
+              canvasH,
+              realism,
+              clipBottomY
+            )
+          : Promise.resolve(null),
+        reflectionIntensity > 0
+          ? buildShowroomReflectionOverlay(
+              resizedVehicle,
+              vehRect,
+              footprint,
+              canvasW,
+              canvasH,
+              realism,
+              clipBottomY
+            )
+          : Promise.resolve(null),
+      ]);
 
-      if (reflectionIntensity > 0) {
-        reflectionLayer = await buildShowroomReflectionOverlay(
-          resizedVehicle,
-          vehRect,
-          footprint,
-          canvasW,
-          canvasH,
-          realism,
-          clipBottomY
-        );
-      }
+      reflectionLayer = reflLayer;
 
       // Exact physical showroom layer stack:
-      // 1. Ambient full-width drop shadow & bumper umbra (darkens floor)
-      // 2. Dual-sharpness glossy floor reflection (gleams cleanly over soft floor shadow)
-      // 3. Pitch-black tire contact occlusion & inner chassis crease (locks tires onto concrete)
+      // 1. Ambient full-width drop shadow & undercarriage umbra (darkens floor)
+      // 2. Exact car paint color reflection / GI bounce INSIDE the shadow pool
+      // 3. Dual-sharpness true-color glossy floor reflection (gleams cleanly over shadow)
+      // 4. Pitch-black tire contact occlusion & inner chassis crease (locks tires onto concrete)
       if (shadowParts?.ambientBuf) {
         layers.push({ input: shadowParts.ambientBuf, left: 0, top: 0 });
+      }
+      if (colorBounceLayer) {
+        layers.push(colorBounceLayer);
       }
       if (reflectionLayer) {
         layers.push(reflectionLayer);

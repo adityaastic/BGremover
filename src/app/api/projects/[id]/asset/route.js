@@ -71,11 +71,14 @@ export async function GET(request, context) {
       return NextResponse.json({ error: 'Unsupported asset URL.' }, { status: 400 });
     }
 
+    const hasVersionToken = Boolean(searchParams.get('v'));
     return new NextResponse(buffer, {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'private, no-store',
+        'Cache-Control': hasVersionToken
+          ? 'private, max-age=3600, immutable'
+          : 'private, max-age=60',
       },
     });
   } catch (err) {

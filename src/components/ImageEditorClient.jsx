@@ -42,6 +42,11 @@ import {
   Droplets,
   Shield,
   Frame,
+  Eye,
+  Palette,
+  Keyboard,
+  ClipboardCopy,
+  Check,
 } from 'lucide-react';
 import {
   BUILTIN_BACKGROUNDS,
@@ -51,6 +56,7 @@ import {
 import {
   SHADOW_PRESETS,
   REFLECTION_PRESETS,
+  STUDIO_LOOK_PRESETS,
   PLACEMENT_PRESETS,
   SOLID_BACKGROUNDS,
   EXPORT_SIZE_PRESETS,
@@ -131,6 +137,12 @@ export default function ImageEditorClient({
   });
   const [showAdvShadow, setShowAdvShadow] = useState(false);
   const [showAdvReflection, setShowAdvReflection] = useState(false);
+  const [dominantCarColor, setDominantCarColor] = useState('#334155');
+  const [peekOriginal, setPeekOriginal] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [copyingImage, setCopyingImage] = useState(false);
+  const [copiedRecently, setCopiedRecently] = useState(false);
+  const [activeStudioLook, setActiveStudioLook] = useState('lallier-showroom');
 
   // Step 6: Branding
   const defaultBrand = initialProject?.branding?.enabled
@@ -400,6 +412,18 @@ export default function ImageEditorClient({
           return next;
         });
         if (project?.id) setSaveState('unsaved');
+      } else if (e.code === 'Space' && hasImage && project?.originalUrl) {
+        e.preventDefault();
+        setPeekOriginal(true);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setZoom((z) => Math.min(2.5, Math.round((z + 0.15) * 100) / 100));
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setZoom((z) => Math.max(0.5, Math.round((z - 0.15) * 100) / 100));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setZoom(1);
       } else if (e.key === 'Delete' && hasVisibleBg) {
         setBgType('transparent');
         setBgId('');
@@ -407,10 +431,20 @@ export default function ImageEditorClient({
         toast({ title: 'Background cleared to transparent' });
       }
     };
+    const onKeyUp = (e) => {
+      if (e.code === 'Space') setPeekOriginal(false);
+    };
+    const onBlur = () => setPeekOriginal(false);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maskModalOpen, hasImage, hasVisibleBg, project?.id]);
+  }, [maskModalOpen, hasImage, hasVisibleBg, project?.id, project?.originalUrl]);
 
   // 1. Upload & process image locally
   const processVehicleFile = async (file) => {
@@ -702,6 +736,66 @@ export default function ImageEditorClient({
     } finally {
       setDownloading('');
     }
+  };
+
+  // Instant Copy Finished Studio PNG to Clipboard (great for WhatsApp / Marketplace / Docs)
+  const handleCopyToClipboard = async () => {
+    if (!project?.id) return;
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+      toast({ title: 'Clipboard copy not supported in this browser', variant: 'error' });
+      return;
+    }
+    setCopyingImage(true);
+    try {
+      const dims = getExportDims();
+      const res = await fetch(`/api/projects/${project.id}/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quality: isFreeLockedHd ? '500kb' : 'hd',
+          format: 'png',
+          outputWidth: dims.w,
+          outputHeight: dims.h,
+          qualityPct: 95,
+          name: projectName.trim() || project.name,
+          vehicleType,
+          backgroundType: bgType,
+          backgroundId: bgId,
+          bgColor,
+          bgTransform,
+          customBackgroundUrl: customBgUrl,
+          transform,
+          realism,
+          material,
+          branding,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Could not render image for clipboard.');
+      }
+      const pngBlob = await res.blob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      setCopiedRecently(true);
+      setTimeout(() => setCopiedRecently(false), 2200);
+      toast({ title: 'Studio photo copied to clipboard', description: 'Paste directly into WhatsApp, Marketplace, or Docs.' });
+    } catch (err) {
+      toast({ title: 'Copy failed', description: err.message, variant: 'error' });
+    } finally {
+      setCopyingImage(false);
+    }
+  };
+
+  const applyStudioLook = (look) => {
+    if (!look) return;
+    setActiveStudioLook(look.id);
+    setRealism((prev) => ({ ...prev, ...look.values }));
+    if (bgType === 'transparent') {
+      setBgType('preset');
+      setBgId('kia-lallier-vimont');
+    }
+    pushHistory();
+    toast({ title: `${look.label} applied`, description: look.desc });
   };
 
   // Drag-to-move with Center Snapping & Corner Resize Handles
@@ -1282,6 +1376,23 @@ export default function ImageEditorClient({
               </button>
               <button
                 type="button"
+                disabled={!hasImage || !project?.originalUrl}
+                onPointerDown={() => setPeekOriginal(true)}
+                onPointerUp={() => setPeekOriginal(false)}
+                onPointerLeave={() => setPeekOriginal(false)}
+                onPointerCancel={() => setPeekOriginal(false)}
+                title="Press & hold (or hold Spacebar) to peek original photo"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors select-none ${
+                  peekOriginal
+                    ? 'bg-accent text-white'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 disabled:opacity-40'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Peek
+              </button>
+              <button
+                type="button"
                 disabled={!hasImage || !project?.id}
                 onClick={() => {
                   setMaskEditKind('cutout');
@@ -1362,6 +1473,40 @@ export default function ImageEditorClient({
               >
                 {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
               </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowShortcuts((v) => !v)}
+                  title="Keyboard shortcuts"
+                  className={`p-1.5 rounded border-l border-gray-200 ${
+                    showShortcuts ? 'bg-accent-soft text-accent' : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <Keyboard className="w-3.5 h-3.5" />
+                </button>
+                {showShortcuts ? (
+                  <div className="absolute right-0 mt-2 w-60 p-3 rounded-xl bg-white border border-gray-200 shadow-lg z-40 text-[11px] space-y-1.5">
+                    <p className="font-semibold text-text-primary pb-1 border-b border-gray-100">
+                      Studio Shortcuts
+                    </p>
+                    {[
+                      ['Hold Space', 'Peek original photo'],
+                      ['Arrow Keys', 'Nudge vehicle (Shift = fast)'],
+                      ['Ctrl + Scroll', 'Zoom canvas in / out'],
+                      ['+ / - / 0', 'Zoom in / out / Fit'],
+                      ['Ctrl + Z / Y', 'Undo / Redo'],
+                      ['Ctrl + S', 'Save project'],
+                    ].map(([k, desc]) => (
+                      <div key={k} className="flex items-center justify-between gap-2">
+                        <kbd className="px-1.5 py-0.5 rounded bg-gray-100 border border-gray-200 font-mono text-[10px] text-text-primary">
+                          {k}
+                        </kbd>
+                        <span className="text-text-secondary text-right">{desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -1447,9 +1592,19 @@ export default function ImageEditorClient({
                 onPointerMove={onStagePointerMove}
                 onPointerUp={onStagePointerUp}
                 onPointerCancel={onStagePointerUp}
-                onClick={() => setSelected(false)}
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.altKey) {
+                    e.preventDefault();
+                    const dir = e.deltaY < 0 ? 0.12 : -0.12;
+                    setZoom((z) => Math.max(0.5, Math.min(2.5, Math.round((z + dir) * 100) / 100)));
+                  }
+                }}
+                onClick={() => {
+                  setSelected(false);
+                  if (showShortcuts) setShowShortcuts(false);
+                }}
                 style={liveCanvasBgStyle}
-                className="relative w-full max-w-4xl aspect-[16/10] rounded-xl overflow-hidden border border-gray-300 checkerboard select-none shadow-sm"
+                className="relative w-full max-w-4xl aspect-[16/10] rounded-xl overflow-hidden border border-gray-300 checkerboard select-none shadow-md"
               >
                 <div
                   className="absolute inset-0 transition-transform duration-75"
@@ -1540,12 +1695,18 @@ export default function ImageEditorClient({
                         }deg)`,
                       }}
                     >
-                      {/* Real-time 3-Layer Perspective Car Shadow & Dual-Sharpness Glossy Floor Reflection */}
+                      {/* Real-time 3-Layer Perspective Car Shadow, In-Shadow Exact Color Reflection & Dual-Sharpness Floor Mirror */}
                       <VehicleShadowOverlay
                         cutoutUrl={canvasCutoutUrl}
-                        visible={hasVisibleBg && (realism.shadowIntensity > 0 || realism.reflectionIntensity > 0)}
+                        visible={
+                          hasVisibleBg &&
+                          (realism.shadowIntensity > 0 ||
+                            realism.reflectionIntensity > 0 ||
+                            Number(realism.colorReflectionIntensity ?? 75) > 0)
+                        }
                         flipX={Boolean(transform.flipX)}
                         realism={realism}
+                        onDominantColor={setDominantCarColor}
                       />
                       <img
                         src={project.cutoutUrl}
@@ -1670,6 +1831,21 @@ export default function ImageEditorClient({
                     </>
                   ) : null}
 
+                  {/* Hold-to-Peek Original Photo Overlay */}
+                  {peekOriginal && project.originalUrl ? (
+                    <div className="absolute inset-0 z-30 bg-[#0B0D12] pointer-events-none">
+                      <img
+                        src={project.originalUrl}
+                        alt="Original photo preview"
+                        draggable={false}
+                        className="w-full h-full object-contain"
+                      />
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/75 text-white text-[10px] font-mono uppercase tracking-wider border border-white/20">
+                        Original Photo (Release to return)
+                      </span>
+                    </div>
+                  ) : null}
+
                   {/* Before / After Slider */}
                   {compareMode && project.originalUrl ? (
                     <>
@@ -1727,10 +1903,22 @@ export default function ImageEditorClient({
           </div>
 
           {hasImage ? (
-            <p className="text-center text-[11px] font-mono text-text-muted">
-              Drag to move · Corner handles to resize · Arrow keys to nudge · {project.width}×{project.height}px
-              {material.mode !== 'opaque' ? ` · Surface: ${material.mode}` : ''}
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-full bg-white/85 backdrop-blur border border-gray-200/80 text-[11px] font-mono text-text-muted mx-auto shadow-xs">
+              <span className="inline-flex items-center gap-1.5 text-text-primary font-medium">
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-black/15 inline-block"
+                  style={{ backgroundColor: dominantCarColor }}
+                  title={`Detected vehicle paint color: ${dominantCarColor}`}
+                />
+                {project.width}×{project.height}px
+              </span>
+              <span className="text-gray-300">|</span>
+              <span>Shadow {realism.shadowIntensity}%</span>
+              <span>Refl {realism.reflectionIntensity}%</span>
+              <span>Color Bounce {realism.colorReflectionIntensity ?? 75}%</span>
+              <span className="hidden sm:inline text-gray-300">|</span>
+              <span className="hidden sm:inline">Hold Space to peek · Ctrl+Scroll zoom</span>
+            </div>
           ) : null}
         </section>
 
@@ -1978,10 +2166,45 @@ export default function ImageEditorClient({
             </div>
           ) : null}
 
-          {/* PANEL B: SHADOW PRESETS + COLLAPSIBLE ADVANCED */}
+          {/* PANEL B: 1-CLICK STUDIO LOOKS + SHADOW PRESETS + IN-SHADOW EXACT COLOR REFLECTION */}
           {activeRightTab === 'shadow' ? (
             <div className="space-y-3.5">
-              <div className="flex items-center justify-between">
+              {/* 1-Click Dealership Studio Looks */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                  1-Click Showroom Looks
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {STUDIO_LOOK_PRESETS.map((look) => (
+                    <button
+                      key={look.id}
+                      type="button"
+                      title={look.desc}
+                      onClick={() => applyStudioLook(look)}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-all ${
+                        activeStudioLook === look.id
+                          ? 'bg-[#0B0D12] text-white border-[#0B0D12] shadow-xs'
+                          : 'bg-white text-text-primary border-gray-200 hover:border-gray-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold truncate">{look.label}</span>
+                        <span
+                          className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
+                            activeStudioLook === look.id
+                              ? 'bg-white/15 text-sky-300'
+                              : 'bg-gray-100 text-text-muted'
+                          }`}
+                        >
+                          {look.tag}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-gray-100">
                 <p className="text-xs font-semibold text-text-primary inline-flex items-center gap-1.5">
                   <Sun className="w-3.5 h-3.5 text-accent" /> Shadow Presets
                 </p>
@@ -1995,6 +2218,7 @@ export default function ImageEditorClient({
                     type="button"
                     data-testid={`shadow-preset-${sp.id}`}
                     onClick={() => {
+                      setActiveStudioLook('');
                       setRealism((p) => ({ ...p, shadowPreset: sp.id, ...sp.values }));
                       pushHistory();
                     }}
@@ -2007,6 +2231,43 @@ export default function ImageEditorClient({
                     {sp.label}
                   </button>
                 ))}
+              </div>
+
+              {/* Exact Car Color Reflection Inside Shadow */}
+              <div className="p-2.5 rounded-xl bg-bg-subtle border border-gray-200 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-text-primary inline-flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5 text-accent" />
+                    Exact Color Reflection
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/20 inline-block shrink-0"
+                      style={{ backgroundColor: dominantCarColor }}
+                      title={`Auto-sampled vehicle paint color (${dominantCarColor})`}
+                    />
+                  </span>
+                  <span className="font-mono text-text-primary font-semibold">
+                    {realism.colorReflectionIntensity ?? 75}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={realism.colorReflectionIntensity ?? 75}
+                  data-testid="editor-color-reflection-slider"
+                  onChange={(e) => {
+                    setActiveStudioLook('');
+                    setRealism((p) => ({
+                      ...p,
+                      colorReflectionIntensity: Number(e.target.value),
+                    }));
+                  }}
+                  onMouseUp={() => pushHistory()}
+                  className="w-full accent-[#0284C7]"
+                />
+                <p className="text-[10px] text-text-muted leading-snug">
+                  Projects the car&apos;s exact paint color into the floor shadow &amp; glossy reflection.
+                </p>
               </div>
 
               <label className="flex items-center justify-between text-xs text-text-secondary cursor-pointer pt-1">
@@ -2094,6 +2355,37 @@ export default function ImageEditorClient({
                       {rp.label}
                     </button>
                   ))}
+                </div>
+
+                {/* Exact Car Paint Color Reflection Inside Shadow & Floor */}
+                <div className="space-y-1 pt-2 border-t border-gray-100">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-text-primary inline-flex items-center gap-1.5">
+                      <Palette className="w-3 h-3 text-accent" /> Exact Paint Color Reflection
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-black/20 inline-block"
+                        style={{ backgroundColor: dominantCarColor }}
+                      />
+                    </span>
+                    <span className="font-mono text-text-muted">
+                      {realism.colorReflectionIntensity ?? 75}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={realism.colorReflectionIntensity ?? 75}
+                    onChange={(e) => {
+                      setActiveStudioLook('');
+                      setRealism((p) => ({
+                        ...p,
+                        colorReflectionIntensity: Number(e.target.value),
+                      }));
+                    }}
+                    onMouseUp={() => pushHistory()}
+                    className="w-full accent-[#0284C7]"
+                  />
                 </div>
 
                 {/* Showroom LED Light Reflections Slider (Floor LED Beams + Car Window/Roof Sheen) */}
@@ -2656,6 +2948,23 @@ export default function ImageEditorClient({
                   <Download className="w-3.5 h-3.5" />
                 )}
                 {isFreeLockedHd ? 'Full HD ($0.29 / image)' : 'Download Full HD'}
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasImage || copyingImage || Boolean(downloading)}
+                onClick={handleCopyToClipboard}
+                data-testid="copy-image-clipboard-btn"
+                className="btn-outline w-full !py-1.5 text-xs"
+              >
+                {copyingImage ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : copiedRecently ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <ClipboardCopy className="w-3.5 h-3.5" />
+                )}
+                {copiedRecently ? 'Copied PNG to Clipboard!' : 'Copy Studio Photo'}
               </button>
             </div>
 

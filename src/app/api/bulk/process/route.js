@@ -82,10 +82,11 @@ export async function POST(request) {
 
     let realism = {
       shadowIntensity: 84,
-      reflectionIntensity: 48,
+      reflectionIntensity: 50,
       reflectionBlur: 2,
-      reflectionFade: 60,
-      lightReflectionIntensity: 68,
+      reflectionFade: 58,
+      colorReflectionIntensity: 75,
+      lightReflectionIntensity: 70,
       matchLighting: true,
     };
     try {

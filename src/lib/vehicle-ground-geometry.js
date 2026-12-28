@@ -266,3 +266,156 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     tireContacts: mergedTires,
   };
 }
+
+/**
+ * Extracts the exact lower-body paint & light color profile per column x across the vehicle.
+ * Works identically in Node.js (sharp raw RGBA) and Browser (Canvas ImageData).
+ * Used to project realistic exact-color car reflections & GI paint bounce right inside the floor shadow!
+ */
+export function extractVehicleLowerPaintProfile(rgbaData, width, height, geom) {
+  const paintR = new Float32Array(width);
+  const paintG = new Float32Array(width);
+  const paintB = new Float32Array(width);
+  const paintWeight = new Float32Array(width);
+  const paintChroma = new Float32Array(width);
+
+  if (!geom || geom.maxX <= geom.minX || geom.vehH < 12) {
+    return { paintR, paintG, paintB, paintWeight, paintChroma, dominantHex: '#64748B', dominantRgb: [100, 116, 139] };
+  }
+
+  const scanDepth = Math.max(12, Math.round(geom.vehH * 0.44));
+  const rawR = new Float32Array(width);
+  const rawG = new Float32Array(width);
+  const rawB = new Float32Array(width);
+  const rawW = new Float32Array(width);
+  const rawC = new Float32Array(width);
+
+  // Global dominant paint accumulators (prefers colorful bodywork, falls back to clean white/silver)
+  let domR = 0;
+  let domG = 0;
+  let domB = 0;
+  let domW = 0;
+  let neuR = 0;
+  let neuG = 0;
+  let neuB = 0;
+  let neuW = 0;
+
+  for (let x = geom.minX; x <= geom.maxX; x++) {
+    const by = geom.bottomY[x];
+    if (by === -1) continue;
+    const yStart = Math.max(geom.minY, by - scanDepth);
+
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumW = 0;
+    let sumC = 0;
+
+    // Step by 2px vertically for speed
+    for (let y = by; y >= yStart; y -= 2) {
+      const idx = (y * width + x) * 4;
+      const a = rgbaData[idx + 3];
+      if (a < 160) continue;
+
+      const r = rgbaData[idx];
+      const g = rgbaData[idx + 1];
+      const b = rgbaData[idx + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const chroma = (maxC - minC) / 255;
+
+      // Skip pitch-black rubber tires & dark underbody shadow (they don't bounce paint color!)
+      if (lum < 0.13 && chroma < 0.12) continue;
+
+      const distNorm = (by - y) / Math.max(1, scanDepth);
+      const proxW = Math.pow(1 - distNorm * 0.65, 1.35);
+      // Strongly prefer true painted bodywork/headlights (colorful or clean white/silver)
+      const colorPriority = 0.25 + chroma * 3.4 + Math.max(0, lum - 0.18) * 1.1;
+      const w = proxW * colorPriority;
+
+      sumR += r * w;
+      sumG += g * w;
+      sumB += b * w;
+      sumC += chroma * w;
+      sumW += w;
+
+      if (chroma > 0.16 && lum > 0.15) {
+        const dw = chroma * chroma * (0.4 + lum);
+        domR += r * dw;
+        domG += g * dw;
+        domB += b * dw;
+        domW += dw;
+      } else if (lum > 0.35) {
+        neuR += r;
+        neuG += g;
+        neuB += b;
+        neuW += 1;
+      }
+    }
+
+    if (sumW > 0.01) {
+      rawR[x] = sumR / sumW;
+      rawG[x] = sumG / sumW;
+      rawB[x] = sumB / sumW;
+      rawC[x] = sumC / sumW;
+      rawW[x] = Math.min(1, sumW / 18);
+    }
+  }
+
+  // Smooth horizontally across neighboring columns so shadow color bounce flows organically across bumpers & tires
+  const radius = Math.max(4, Math.min(18, Math.round(geom.vehW * 0.022)));
+  for (let x = geom.minX; x <= geom.maxX; x++) {
+    let sr = 0;
+    let sg = 0;
+    let sb = 0;
+    let sc = 0;
+    let sw = 0;
+    let maxNearbyW = 0;
+    const x0 = Math.max(geom.minX, x - radius);
+    const x1 = Math.min(geom.maxX, x + radius);
+    for (let xx = x0; xx <= x1; xx++) {
+      if (rawW[xx] <= 0.005) continue;
+      const dist = Math.abs(xx - x) / (radius + 1);
+      const kw = (1 - dist * dist) * rawW[xx];
+      sr += rawR[xx] * kw;
+      sg += rawG[xx] * kw;
+      sb += rawB[xx] * kw;
+      sc += rawC[xx] * kw;
+      sw += kw;
+      if (rawW[xx] > maxNearbyW) maxNearbyW = rawW[xx];
+    }
+    if (sw > 0.005) {
+      paintR[x] = sr / sw;
+      paintG[x] = sg / sw;
+      paintB[x] = sb / sw;
+      paintChroma[x] = sc / sw;
+      paintWeight[x] = Math.min(1, maxNearbyW * 0.85 + 0.15);
+    }
+  }
+
+  let fr = 110;
+  let fg = 122;
+  let fb = 140;
+  if (domW > 12) {
+    fr = Math.round(domR / domW);
+    fg = Math.round(domG / domW);
+    fb = Math.round(domB / domW);
+  } else if (neuW > 12) {
+    fr = Math.round(neuR / neuW);
+    fg = Math.round(neuG / neuW);
+    fb = Math.round(neuB / neuW);
+  }
+  const toHex = (n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+  const dominantHex = `#${toHex(fr)}${toHex(fg)}${toHex(fb)}`;
+
+  return {
+    paintR,
+    paintG,
+    paintB,
+    paintWeight,
+    paintChroma,
+    dominantHex,
+    dominantRgb: [fr, fg, fb],
+  };
+}
