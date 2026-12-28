@@ -17,17 +17,17 @@ export const SHADOW_PRESETS = [
   {
     id: 'natural',
     label: 'Natural',
-    values: { shadowIntensity: 75, shadowBlur: 12, shadowSize: 100, shadowDistance: 2, shadowDirection: 0 },
+    values: { shadowIntensity: 82, shadowBlur: 12, shadowSize: 100, shadowDistance: 1, shadowDirection: 0 },
   },
   {
     id: 'strong',
     label: 'Strong',
-    values: { shadowIntensity: 92, shadowBlur: 8, shadowSize: 98, shadowDistance: 1, shadowDirection: 0 },
+    values: { shadowIntensity: 94, shadowBlur: 9, shadowSize: 98, shadowDistance: 1, shadowDirection: 0 },
   },
   {
     id: 'studio',
-    label: 'Studio',
-    values: { shadowIntensity: 68, shadowBlur: 15, shadowSize: 108, shadowDistance: 5, shadowDirection: 12 },
+    label: 'Showroom',
+    values: { shadowIntensity: 86, shadowBlur: 12, shadowSize: 103, shadowDistance: 1, shadowDirection: 0 },
   },
 ];
 
@@ -35,22 +35,22 @@ export const REFLECTION_PRESETS = [
   {
     id: 'none',
     label: 'None',
-    values: { reflectionIntensity: 0, reflectionBlur: 3, reflectionFade: 70, reflectionOffset: 0 },
+    values: { reflectionIntensity: 0, reflectionBlur: 3, reflectionFade: 70, reflectionOffset: 0, lightReflectionIntensity: 0 },
   },
   {
     id: 'subtle',
     label: 'Subtle',
-    values: { reflectionIntensity: 26, reflectionBlur: 4, reflectionFade: 78, reflectionOffset: 0 },
+    values: { reflectionIntensity: 32, reflectionBlur: 3, reflectionFade: 68, reflectionOffset: 0, lightReflectionIntensity: 62 },
   },
   {
     id: 'medium',
     label: 'Medium',
-    values: { reflectionIntensity: 45, reflectionBlur: 3, reflectionFade: 68, reflectionOffset: 0 },
+    values: { reflectionIntensity: 48, reflectionBlur: 3, reflectionFade: 62, reflectionOffset: 0, lightReflectionIntensity: 78 },
   },
   {
     id: 'glossy',
     label: 'Glossy',
-    values: { reflectionIntensity: 72, reflectionBlur: 2, reflectionFade: 56, reflectionOffset: 0 },
+    values: { reflectionIntensity: 72, reflectionBlur: 2, reflectionFade: 54, reflectionOffset: 0, lightReflectionIntensity: 92 },
   },
 ];
 
@@ -106,16 +106,17 @@ export const EXPORT_SIZE_PRESETS = [
 
 export const DEFAULT_REALISM = {
   shadowPreset: 'natural',
-  shadowIntensity: 75,
+  shadowIntensity: 82,
   shadowBlur: 12,
   shadowSize: 100,
-  shadowDistance: 2,
+  shadowDistance: 1,
   shadowDirection: 0,
   reflectionPreset: 'subtle',
-  reflectionIntensity: 30,
+  reflectionIntensity: 32,
   reflectionBlur: 3,
-  reflectionFade: 72,
+  reflectionFade: 68,
   reflectionOffset: 0,
+  lightReflectionIntensity: 65,
   matchLighting: true,
 };
 

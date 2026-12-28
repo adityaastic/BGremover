@@ -61,6 +61,8 @@ import {
   estimateExportBytes,
 } from '@/lib/studio-presets';
 import MaskRefineModal from './MaskRefineModal';
+import VehicleShadowOverlay from './VehicleShadowOverlay';
+import { ShowroomFloorLightOverlay, VehicleGlassLightOverlay } from './ShowroomLightOverlay';
 import { useToast } from './ToastProvider';
 
 const WORKFLOW_STEPS = [
@@ -1443,18 +1445,29 @@ export default function ImageEditorClient({
                   className="absolute inset-0 transition-transform duration-75"
                   style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
                 >
-                  {/* Layer 1: Background Image */}
+                  {/* Layer 1: Background Image + Automatic Showroom Wall/Ceiling LED Floor Reflections */}
                   {activeBgUrl ? (
-                    <img
-                      src={activeBgUrl}
-                      alt="Selected background"
-                      draggable={false}
-                      data-testid="editor-bg-layer"
-                      className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                      style={{
-                        transform: `translate(${bgTransform.x * 100}%, ${bgTransform.y * 100}%) scale(${bgTransform.scale})`,
-                      }}
-                    />
+                    <>
+                      <img
+                        src={activeBgUrl}
+                        alt="Selected background"
+                        draggable={false}
+                        data-testid="editor-bg-layer"
+                        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                        style={{
+                          transform: `translate(${bgTransform.x * 100}%, ${bgTransform.y * 100}%) scale(${bgTransform.scale})`,
+                        }}
+                      />
+                      <ShowroomFloorLightOverlay
+                        bgUrl={activeBgUrl}
+                        bgTransform={bgTransform}
+                        intensity={realism.lightReflectionIntensity ?? 65}
+                        hasBanner={
+                          activePreset?.category === 'Dealership' ||
+                          Boolean(branding.enabled && branding.bannerEnabled)
+                        }
+                      />
+                    </>
                   ) : null}
 
                   {/* Alignment Grid & Safe Margins Overlays */}
@@ -1510,28 +1523,32 @@ export default function ImageEditorClient({
                         }deg)`,
                       }}
                     >
+                      {/* Real-time 3-Layer Perspective Car Shadow & Polished Floor Reflection */}
+                      <VehicleShadowOverlay
+                        cutoutUrl={project.cutoutUrl}
+                        visible={hasVisibleBg && (realism.shadowIntensity > 0 || realism.reflectionIntensity > 0)}
+                        flipX={Boolean(transform.flipX)}
+                        realism={realism}
+                      />
                       <img
                         src={project.cutoutUrl}
                         alt={projectName}
                         draggable={false}
                         data-testid="editor-cutout-img"
-                        className="max-w-full max-h-full object-contain pointer-events-none"
+                        className="relative z-10 max-w-full max-h-full object-contain pointer-events-none"
                         style={{
                           transform: `scaleX(${transform.flipX ? -1 : 1})`,
                           opacity:
                             material.mode === 'glass'
                               ? Math.max(0.45, 1 - (material.transparencyStrength / 100) * 0.45)
                               : 1,
-                          filter:
-                            hasVisibleBg && realism.shadowIntensity > 0
-                              ? `drop-shadow(${Math.round((realism.shadowDirection || 0) * 0.25)}px ${
-                                  14 + Math.round((realism.shadowDistance || 2) * 1.4)
-                                }px ${Math.max(4, realism.shadowBlur || 12)}px rgba(4, 7, 12, ${(
-                                  0.65 *
-                                  (realism.shadowIntensity / 100)
-                                ).toFixed(2)}))`
-                              : 'none',
                         }}
+                      />
+                      <VehicleGlassLightOverlay
+                        cutoutUrl={project.cutoutUrl}
+                        visible={hasVisibleBg && Number(realism.lightReflectionIntensity ?? 65) > 0}
+                        flipX={Boolean(transform.flipX)}
+                        intensity={realism.lightReflectionIntensity ?? 65}
                       />
 
                       {/* 4 Aspect-Ratio-Locked Corner Resize Handles */}
@@ -2056,6 +2073,36 @@ export default function ImageEditorClient({
                       {rp.label}
                     </button>
                   ))}
+                </div>
+
+                {/* Showroom LED Light Reflections Slider (Floor LED Beams + Car Window/Roof Sheen) */}
+                <div className="space-y-1 pt-2 border-t border-gray-100">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-text-primary inline-flex items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-accent" /> Showroom Light Reflection
+                    </span>
+                    <span className="font-mono text-text-muted">
+                      {realism.lightReflectionIntensity ?? 65}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={realism.lightReflectionIntensity ?? 65}
+                    data-testid="editor-light-reflection-slider"
+                    onChange={(e) =>
+                      setRealism((p) => ({
+                        ...p,
+                        lightReflectionIntensity: Number(e.target.value),
+                      }))
+                    }
+                    onMouseUp={() => pushHistory()}
+                    className="w-full accent-[#0284C7]"
+                  />
+                  <p className="text-[10px] text-text-muted">
+                    Wall LED floor beams + studio light reflections on car windows &amp; roofline.
+                  </p>
                 </div>
 
                 <button

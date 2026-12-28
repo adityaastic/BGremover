@@ -43,6 +43,7 @@ const exportSchema = z.object({
       reflectionBlur: z.coerce.number().min(1).max(12).optional(),
       reflectionFade: z.coerce.number().min(20).max(100).optional(),
       reflectionOffset: z.coerce.number().min(-15).max(20).optional(),
+      lightReflectionIntensity: z.coerce.number().min(0).max(100).optional(),
       matchLighting: z.boolean().optional(),
     })
     .optional(),

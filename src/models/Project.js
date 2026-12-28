@@ -47,8 +47,9 @@ const ProjectSchema = new mongoose.Schema(
       reflectionPreset: { type: String, default: 'subtle' },
       reflectionIntensity: { type: Number, default: 30 },
       reflectionBlur: { type: Number, default: 3 },
-      reflectionFade: { type: Number, default: 72 },
+      reflectionFade: { type: Number, default: 68 },
       reflectionOffset: { type: Number, default: 0 },
+      lightReflectionIntensity: { type: Number, default: 65 },
       matchLighting: { type: Boolean, default: true },
     },
     material: {
