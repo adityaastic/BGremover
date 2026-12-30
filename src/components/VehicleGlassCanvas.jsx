@@ -36,6 +36,7 @@ export default function VehicleGlassCanvas({
   const bgImgRef = useRef(null);
   const offBgRef = useRef(null);
   const offMaskRef = useRef(null);
+  const offSliceRef = useRef(null);
   const rafRef = useRef(0);
 
   const [cutVer, setCutVer] = useState(0);
@@ -126,7 +127,7 @@ export default function VehicleGlassCanvas({
 
       const natW = cutImg.naturalWidth || 800;
       const natH = cutImg.naturalHeight || 600;
-      const maxWork = 760;
+      const maxWork = 900;
       const workScale = Math.min(1, maxWork / Math.max(natW, natH));
       const w = Math.max(64, Math.round(natW * workScale));
       const h = Math.max(64, Math.round(natH * workScale));
@@ -173,8 +174,8 @@ export default function VehicleGlassCanvas({
         // Render transformed background into reusable stage buffer matching stage aspect
         const stageAspect =
           stageRect && stageRect.height > 10 ? stageRect.width / stageRect.height : 1.6;
-        bgW = 720;
-        bgH = Math.max(200, Math.round(bgW / stageAspect));
+        bgW = 960;
+        bgH = Math.max(240, Math.round(bgW / stageAspect));
 
         let bCanvas = offBgRef.current;
         if (!bCanvas) {
@@ -204,18 +205,33 @@ export default function VehicleGlassCanvas({
         bctx.drawImage(bgImg, -drawW / 2, -drawH / 2, drawW, drawH);
         bctx.restore();
 
-        // Project the exact stage background rectangle directly into the car canvas's (w x h) local space!
-        // This guarantees pixel-accurate alignment even when zoomed, dragged, resized, or flipped!
+        // Project the exact `object-contain` rendered image rectangle (NOT the outer letterboxed canvas box!)
+        // directly into the car canvas's (w x h) local space so wall seams & horizon lines align 1:1 with zero stretch!
         let relLeft = 0.08;
         let relTop = 0.12;
         let relW = 0.84;
         let relH = 0.76;
 
-        if (stageRect && carRect && stageRect.width > 10 && stageRect.height > 10 && carRect.width > 10) {
-          relLeft = (carRect.left - stageRect.left) / stageRect.width;
-          relTop = (carRect.top - stageRect.top) / stageRect.height;
-          relW = carRect.width / stageRect.width;
-          relH = carRect.height / stageRect.height;
+        if (stageRect && carRect && stageRect.width > 10 && stageRect.height > 10 && carRect.width > 10 && carRect.height > 10) {
+          const boxW = carRect.width;
+          const boxH = carRect.height;
+          const imgAspect = w / Math.max(1, h);
+          const boxAspect = boxW / Math.max(1, boxH);
+          let contentW = boxW;
+          let contentH = boxH;
+          let offsetX = 0;
+          let offsetY = 0;
+          if (imgAspect > boxAspect) {
+            contentH = boxW / imgAspect;
+            offsetY = (boxH - contentH) / 2;
+          } else {
+            contentW = boxH * imgAspect;
+            offsetX = (boxW - contentW) / 2;
+          }
+          relLeft = (carRect.left + offsetX - stageRect.left) / stageRect.width;
+          relTop = (carRect.top + offsetY - stageRect.top) / stageRect.height;
+          relW = contentW / stageRect.width;
+          relH = contentH / stageRect.height;
         } else {
           const effS = (transform?.scale || 0.85) * 0.94;
           relW = 0.88 * effS;
@@ -224,12 +240,20 @@ export default function VehicleGlassCanvas({
           relTop = (1 - relH) / 2 + (transform?.y || 0) + floorOffsetY;
         }
 
-        // Extract the background region matching the car's bounding box, and flip horizontally if car is flipped
+        // Extract the background region matching the car's exact content box, and flip horizontally if car is flipped
         // (because this canvas itself is flipped via CSS scaleX(-1) to stay locked with the cutout!)
-        const bgSliceCanvas = document.createElement('canvas');
-        bgSliceCanvas.width = w;
-        bgSliceCanvas.height = h;
+        let bgSliceCanvas = offSliceRef.current;
+        if (!bgSliceCanvas) {
+          bgSliceCanvas = document.createElement('canvas');
+          offSliceRef.current = bgSliceCanvas;
+        }
+        if (bgSliceCanvas.width !== w || bgSliceCanvas.height !== h) {
+          bgSliceCanvas.width = w;
+          bgSliceCanvas.height = h;
+        }
         const sctx = bgSliceCanvas.getContext('2d', { willReadFrequently: true });
+        sctx.save();
+        sctx.clearRect(0, 0, w, h);
         if (transform?.flipX) {
           sctx.translate(w, 0);
           sctx.scale(-1, 1);
@@ -245,6 +269,7 @@ export default function VehicleGlassCanvas({
           w,
           h
         );
+        sctx.restore();
         bgRgba = sctx.getImageData(0, 0, w, h).data;
         bgW = w;
         bgH = h;

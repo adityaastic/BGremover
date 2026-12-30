@@ -148,18 +148,21 @@ export function compositeSeeThroughGlassInPlace({
   const rearBaseG = 12;
   const rearBaseB = 14;
 
-  const lowCut = Math.max(0.04, interiorMid - 0.05);
-  const highCut = Math.min(0.25, interiorMid + 0.065);
+  const lowCut = Math.max(0.075, interiorMid - 0.03);
+  const highCut = Math.min(0.24, interiorMid + 0.08);
 
   const n = carW * carH;
   const guideLum = new Float32Array(n);
   const rawSeeThrough = new Float32Array(n);
+  const rearOpenSeed = new Float32Array(n);
+  const rearDarkOccluder = new Float32Array(n);
   const maskWeightArr = new Float32Array(n);
   const rearRatioArr = new Float32Array(n);
 
   let minGlassY = carH;
   let maxGlassY = 0;
   let activeGlassPixels = 0;
+  let hasRearPixels = false;
 
   // Pass 1: Decode 2-zone glass mask & compute raw per-pixel interior vs see-through probability
   for (let y = 0; y < carH; y++) {
@@ -208,22 +211,31 @@ export function compositeSeeThroughGlassInPlace({
 
       // Colored/warm garage leaks (yellow forklift, red lift, beige curtains, brown metal racks)
       // always classify as see-through rather than neutral black car seats
-      const colorLeakBoost = sat > 0.13 && lum > 0.055 ? Math.min(0.18, (sat - 0.13) * 0.44) : 0;
-      const warmRackBoost = r0 > b0 + 5 && lum > 0.055 ? Math.min(0.09, ((r0 - b0 - 5) / 255) * 0.75) : 0;
+      const colorLeakBoost = sat > 0.13 && lum > 0.045 ? Math.min(0.22, (sat - 0.13) * 0.52) : 0;
+      const warmRackBoost = r0 > b0 + 5 && lum > 0.045 ? Math.min(0.11, ((r0 - b0 - 5) / 255) * 0.85) : 0;
       const effLum = lum + colorLeakBoost + warmRackBoost;
 
-      const zoneShift = rearRatio * 0.018;
-      rawSeeThrough[pIdx] = smoothstep(
-        Math.max(0.032, lowCut - zoneShift),
-        Math.max(0.095, highCut - zoneShift),
-        effLum
-      );
+      if (rearRatio > 0.5) {
+        hasRearPixels = true;
+        // Rear privacy glass is NEVER thresholded pixel-by-pixel against raw original RGB (which turns
+        // faint garage trusses, yellow shop dots & ceiling fluorescent arcs into high-contrast blotches!).
+        // Instead, track whether this neighborhood has a genuine bright cabin opening (like straight-rear
+        // seeing out the front windshield: 0.16..0.72 non-specular lum), and smoothly silhouette solid
+        // pitch-black headrests (< 0.042 lum) ONLY where a real bright cabin opening exists.
+        if (lum >= 0.15 && lum <= 0.75) {
+          rearOpenSeed[pIdx] = Math.min(1, (lum - 0.13) / 0.25);
+        }
+        rearDarkOccluder[pIdx] = 1 - smoothstep(0.022, 0.062, effLum);
+        rawSeeThrough[pIdx] = 1;
+      } else {
+        rawSeeThrough[pIdx] = smoothstep(lowCut, highCut, effLum);
+      }
     }
   }
 
   if (activeGlassPixels === 0) return;
 
-  // Pass 1B: Bridge thin dark vertical garage clutter (e.g., shelving bars or door mullions behind the windshield)
+  // Pass 1B: Bridge thin dark vertical garage clutter inside front glass (e.g., shelving bars or door mullions)
   // that are surrounded on BOTH left and right within ±1.6% of car width by bright see-through openings,
   // while leaving thick solid dark headrests, seats, pillars & steering wheel 100% untouched.
   const bridgeSpan = Math.max(6, Math.min(26, Math.round(carW * 0.016)));
@@ -231,10 +243,10 @@ export function compositeSeeThroughGlassInPlace({
     const row = y * carW;
     for (let x = bridgeSpan; x < carW - bridgeSpan; x++) {
       const pIdx = row + x;
-      if (maskWeightArr[pIdx] < 0.15) continue;
+      if (maskWeightArr[pIdx] < 0.15 || rearRatioArr[pIdx] > 0.5) continue;
       if (rawSeeThrough[pIdx] >= 0.75) continue;
-      // Never bridge pitch-black cabin interior (seats/headrests are < 0.048 lum)
-      if (guideLum[pIdx] < 0.048) continue;
+      // Never bridge pitch-black cabin interior (seats/headrests/mirror are < 0.055 lum)
+      if (guideLum[pIdx] < 0.055) continue;
 
       let leftBright = false;
       let rightBright = false;
@@ -253,29 +265,34 @@ export function compositeSeeThroughGlassInPlace({
     }
   }
 
-  // Pass 2: Edge-preserving Guided Filter on the see-through matte (sharp headrests/pillars, smooth glass!)
-  const guideRad = Math.max(3, Math.min(7, Math.round(Math.max(carW, carH) / 240)));
-  const refinedSeeThrough = guidedFilterFloat32(guideLum, rawSeeThrough, carW, carH, guideRad, 0.0022);
+  // Pass 2: Edge-preserving Guided Filter on the front see-through matte (sharp headrests/mirror/steering wheel, silky glass!)
+  const guideRad = Math.max(3, Math.min(6, Math.round(Math.max(carW, carH) / 280)));
+  const refinedSeeThrough = guidedFilterFloat32(guideLum, rawSeeThrough, carW, carH, guideRad, 0.0025);
+
+  // Pass 2B: For rear glass, compute neighborhood openness & clean guided headrest silhouette map
+  let rearLocalOpen = null;
+  let rearRefinedDark = null;
+  if (hasRearPixels) {
+    const rearPoolRad = Math.max(16, Math.min(54, Math.round(Math.max(carW, carH) * 0.036)));
+    rearLocalOpen = boxBlurFloat32(rearOpenSeed, carW, carH, rearPoolRad);
+    rearRefinedDark = guidedFilterFloat32(guideLum, rearDarkOccluder, carW, carH, guideRad, 0.004);
+  }
 
   const glassSpanH = Math.max(1, maxGlassY - minGlassY);
 
-  // Pass 3: Replace old garage pixels 100% with aligned tinted NEW background + subtle exterior glass glare
+  // Pass 3: Replace old garage pixels cleanly with aligned tinted NEW background + natural studio glass polish
   for (let y = minGlassY; y <= maxGlassY; y++) {
     const bgY = hasBgBuffer ? Math.max(0, Math.min(bgH - 1, Math.round(pasteTop + y))) : 0;
     const carRow = y * carW;
     const bgRow = bgY * bgW;
     const glassRelY = (y - minGlassY) / glassSpanH;
-    // Natural subtle top-of-windshield shade band near roofline
-    const sunStripTint = glassRelY < 0.24 ? (1 - glassRelY / 0.24) * 0.09 : 0;
+    // Natural subtle top-of-glass shade band near roofline
+    const sunStripTint = glassRelY < 0.24 ? (1 - glassRelY / 0.24) * 0.075 : 0;
 
     for (let x = 0; x < carW; x++) {
       const pIdx = carRow + x;
       const gWeight = maskWeightArr[pIdx];
       if (gWeight < 0.04) continue;
-
-      const seeThrough = refinedSeeThrough[pIdx];
-      const replaceW = gWeight * seeThrough;
-      if (replaceW < 0.015) continue;
 
       const idx = pIdx * 4;
       const r0 = carRgba[idx];
@@ -285,14 +302,7 @@ export function compositeSeeThroughGlassInPlace({
       const minC = Math.min(r0, g0, b0);
       const lum = guideLum[pIdx];
       const sat = maxC > 4 ? (maxC - minC) / maxC : 0;
-
       const rearRatio = rearRatioArr[pIdx];
-      const baseTint = frontTint * (1 - rearRatio) + rearTint * rearRatio;
-      const tint = Math.min(0.94, baseTint + sunStripTint * (1 - rearRatio * 0.55));
-
-      const tintBaseR = frontBaseR * (1 - rearRatio) + rearBaseR * rearRatio;
-      const tintBaseG = frontBaseG * (1 - rearRatio) + rearBaseG * rearRatio;
-      const tintBaseB = frontBaseB * (1 - rearRatio) + rearBaseB * rearRatio;
 
       let bgR = fallbackR;
       let bgG = fallbackG;
@@ -305,6 +315,13 @@ export function compositeSeeThroughGlassInPlace({
         bgB = bgRgba[bIdx + 2];
       }
 
+      const baseTint = frontTint * (1 - rearRatio) + rearTint * rearRatio;
+      const tint = Math.min(0.94, baseTint + sunStripTint * (1 - rearRatio * 0.45));
+
+      const tintBaseR = frontBaseR * (1 - rearRatio) + rearBaseR * rearRatio;
+      const tintBaseG = frontBaseG * (1 - rearRatio) + rearBaseG * rearRatio;
+      const tintBaseB = frontBaseB * (1 - rearRatio) + rearBaseB * rearRatio;
+
       const trans = 1 - tint;
       // Preserve true new-background color cleanly (gentle 8% optical desaturation through tinted glass)
       const bgGray = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
@@ -316,10 +333,42 @@ export function compositeSeeThroughGlassInPlace({
       let glassG = cleanBgG * trans + tintBaseG * tint;
       let glassB = cleanBgB * trans + tintBaseB * tint;
 
-      // Preserve crisp natural specular white glare streaks on curved exterior glass (lum > 0.87, low sat)
-      if (glareKeep > 0.02 && lum > 0.87 && sat < 0.12) {
+      if (rearRatio > 0.5) {
+        // REAR PRIVACY GLASS: 100% clean new-background replacement — zero garage trusses, zero yellow dots,
+        // zero curved fluorescent ceiling tubes! Only genuine large dark interior headrests in open rear
+        // windows (like straight-rear seeing out the windshield) darken cleanly into smooth neutral silhouettes.
+        const openPresence = rearLocalOpen ? smoothstep(0.08, 0.20, rearLocalOpen[pIdx]) : 0;
+        const darkSilhouette = rearRefinedDark ? smoothstep(0.25, 0.80, rearRefinedDark[pIdx]) : 0;
+        const interiorShade = openPresence * darkSilhouette * 0.72;
+        if (interiorShade > 0.005) {
+          glassR = glassR * (1 - interiorShade) + 11 * interiorShade;
+          glassG = glassG * (1 - interiorShade) + 12 * interiorShade;
+          glassB = glassB * (1 - interiorShade) + 14 * interiorShade;
+        }
+
+        // Subtle studio vertical glass sheen (gives curved tempered glass depth with zero garage artifacts)
+        const sheen = Math.max(0, (0.45 - Math.abs(glassRelY - 0.35)) * 10);
+        glassR = Math.min(255, glassR + sheen);
+        glassG = Math.min(255, glassG + sheen);
+        glassB = Math.min(255, glassB + sheen * 1.05);
+
+        const rw = gWeight;
+        carRgba[idx] = Math.max(0, Math.min(255, Math.round(r0 * (1 - rw) + glassR * rw)));
+        carRgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g0 * (1 - rw) + glassG * rw)));
+        carRgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b0 * (1 - rw) + glassB * rw)));
+        continue;
+      }
+
+      // FRONT GLASS (windshield + front side windows):
+      // Crisp, smooth transition preserving headrests, steering wheel, mirror & roof headliner cleanly
+      const seeThrough = smoothstep(0.10, 0.88, refinedSeeThrough[pIdx]);
+      const replaceW = gWeight * seeThrough;
+      if (replaceW < 0.015) continue;
+
+      // Preserve crisp natural specular white glare streaks ONLY on truly bright exterior highlights
+      if (glareKeep > 0.02 && lum > 0.91 && sat < 0.09) {
         const glareStrength =
-          smoothstep(0.87, 0.98, lum) * (1 - sat / 0.12) * 0.54 * glareKeep;
+          smoothstep(0.91, 0.99, lum) * (1 - sat / 0.09) * 0.44 * glareKeep;
         if (glareStrength > 0.005) {
           glassR = 255 - (255 - glassR) * (1 - glareStrength);
           glassG = 255 - (255 - glassG) * (1 - glareStrength);
@@ -327,9 +376,16 @@ export function compositeSeeThroughGlassInPlace({
         }
       }
 
-      carRgba[idx] = Math.max(0, Math.min(255, Math.round(r0 * (1 - replaceW) + glassR * replaceW)));
-      carRgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g0 * (1 - replaceW) + glassG * replaceW)));
-      carRgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b0 * (1 - replaceW) + glassB * replaceW)));
+      // Desaturate surviving dark interior transition pixels so zero warm/colored garage fringe leaks at borders
+      const origGray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+      const desatW = replaceW > 0.04 && replaceW < 0.96 ? 0.65 : 0;
+      const baseR = r0 * (1 - desatW) + origGray * desatW;
+      const baseG = g0 * (1 - desatW) + origGray * desatW;
+      const baseB = b0 * (1 - desatW) + origGray * desatW;
+
+      carRgba[idx] = Math.max(0, Math.min(255, Math.round(baseR * (1 - replaceW) + glassR * replaceW)));
+      carRgba[idx + 1] = Math.max(0, Math.min(255, Math.round(baseG * (1 - replaceW) + glassG * replaceW)));
+      carRgba[idx + 2] = Math.max(0, Math.min(255, Math.round(baseB * (1 - replaceW) + glassB * replaceW)));
     }
   }
 }

@@ -350,8 +350,8 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     const bw = out0.data[2 * N + i];
     const bh = out0.data[3 * N + i];
 
-    // Reject ultra-thin slivers on side profiles (e.g., 12px wide windshield sliver on pure side view)
-    if ((cls === 'windshield' || cls === 'back-windshield') && bw < imgSize * 0.08 && bestS < 0.85) {
+    // Reject ultra-thin slivers on side profiles (e.g., narrow edge-on windshield or rear-spoiler sliver)
+    if ((cls === 'windshield' || cls === 'back-windshield') && bw < imgSize * 0.11 && bestS < 0.84) {
       continue;
     }
 
@@ -414,35 +414,95 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     }
   }
 
-  // Protect the exact side-mirror housing (no wide proto dilation so glass right behind the mirror shows the new BG!)
-  const mirrorBin = new Uint8Array(mh * mw);
-  for (let i = 0; i < mh * mw; i++) {
-    mirrorBin[i] = mirrorMask[i] >= 0.44 ? 255 : 0;
-  }
+  // Fast O(N) separable box blur + guided filter to snap smooth upscaled glass mask cleanly to real window seals
+  const boxBlurF32 = (src, w, h, radius) => {
+    if (radius <= 0) return src;
+    const n = w * h;
+    const tmp = new Float32Array(n);
+    const dst = new Float32Array(n);
+    const diam = 2 * radius + 1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let sum = 0;
+      for (let dx = -radius; dx <= radius; dx++) sum += src[row + Math.max(0, Math.min(w - 1, dx))];
+      tmp[row] = sum / diam;
+      for (let x = 1; x < w; x++) {
+        sum += src[row + Math.min(w - 1, x + radius)] - src[row + Math.max(0, x - radius - 1)];
+        tmp[row + x] = sum / diam;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let dy = -radius; dy <= radius; dy++) sum += tmp[Math.max(0, Math.min(h - 1, dy)) * w + x];
+      dst[x] = sum / diam;
+      for (let y = 1; y < h; y++) {
+        sum += tmp[Math.min(h - 1, y + radius) * w + x] - tmp[Math.max(0, y - radius - 1) * w + x];
+        dst[y * w + x] = sum / diam;
+      }
+    }
+    return dst;
+  };
 
-  // Clean front & rear glass channels at prototype resolution
+  const guidedSnapF32 = (guide, src, w, h, radius, eps) => {
+    const n = w * h;
+    const meanI = boxBlurF32(guide, w, h, radius);
+    const meanP = boxBlurF32(src, w, h, radius);
+    const II = new Float32Array(n);
+    const IP = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      II[i] = guide[i] * guide[i];
+      IP[i] = guide[i] * src[i];
+    }
+    const corrI = boxBlurF32(II, w, h, radius);
+    const corrIP = boxBlurF32(IP, w, h, radius);
+    const a = new Float32Array(n);
+    const b = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const varI = Math.max(0, corrI[i] - meanI[i] * meanI[i]);
+      const covIP = corrIP[i] - meanI[i] * meanP[i];
+      const ai = covIP / (varI + eps);
+      a[i] = ai;
+      b[i] = meanP[i] - ai * meanI[i];
+    }
+    const meanA = boxBlurF32(a, w, h, radius);
+    const meanB = boxBlurF32(b, w, h, radius);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const v = meanA[i] * guide[i] + meanB[i];
+      out[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+    return out;
+  };
+
+  const smoothstep = (e0, e1, x) => {
+    const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  // CRITICAL: Pack CONTINUOUS raw probabilities (0..255) at 160x160 BEFORE upscaling!
+  // Thresholding at 160x160 creates ugly 10px staircase blocks; upscaling raw continuous probabilities
+  // with bicubic interpolation yields razor-smooth curved window boundaries!
   const protoRgb = Buffer.alloc(mh * mw * 3);
   for (let i = 0; i < mh * mw; i++) {
-    if (mirrorBin[i] > 0) continue;
-
     let f = frontMask[i];
     let r = rearMask[i];
     const s = solidMask[i];
+    const m = mirrorMask[i];
 
-    // If a strong solid body panel (hood/door/spoiler/fender) strongly dominates a weak glass bleed, suppress it
-    if (s > 0.68 && f < 0.72) f *= Math.max(0, 1 - (s - 0.5) * 2);
-    if (s > 0.68 && r < 0.72) r *= Math.max(0, 1 - (s - 0.5) * 2);
-
-    // Resolve front vs rear overlap cleanly so each pane gets one consistent tint
-    if (f >= r && f >= 0.44) {
-      protoRgb[i * 3] = Math.min(255, Math.round(Math.min(1, (f - 0.40) / 0.30) * 255));
-    } else if (r > f && r >= 0.44) {
-      protoRgb[i * 3 + 1] = Math.min(255, Math.round(Math.min(1, (r - 0.40) / 0.30) * 255));
+    // Smoothly attenuate glass probability where solid body panels or mirror housing dominate
+    const blocker = Math.max(m * 1.15, s > 0.55 ? (s - 0.55) / 0.45 : 0);
+    if (blocker > 0) {
+      const suppress = Math.max(0, 1 - blocker);
+      if (f < 0.78 || m > 0.35) f *= suppress;
+      if (r < 0.78 || m > 0.35) r *= suppress;
     }
+
+    protoRgb[i * 3] = Math.min(255, Math.max(0, Math.round(f * 255)));
+    protoRgb[i * 3 + 1] = Math.min(255, Math.max(0, Math.round(r * 255)));
+    protoRgb[i * 3 + 2] = Math.min(255, Math.max(0, Math.round(m * 255)));
   }
 
-  // Upscale 3-channel mask cleanly back to exact original/cutout dimensions
-  // (Must use two separate sharp instances: chaining .resize().extract().resize() in one pipeline overrides the first resize!)
+  // Smooth two-step bicubic upscale from 160x160 -> 640x640 -> exact outW x outH
   const letterboxMaskRgb = await sharp(protoRgb, { raw: { width: mw, height: mh, channels: 3 } })
     .resize(imgSize, imgSize, { kernel: 'cubic' })
     .raw()
@@ -456,7 +516,7 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     .raw()
     .toBuffer();
 
-  // Clip strictly inside the cutout silhouette (eroded slightly at outer edge so window roof trim stays solid)
+  // Clip strictly inside the cutout silhouette (eroded slightly at outer edge so roof rails & spoiler stay 100% solid)
   let cutAlpha = null;
   if (cutoutBuffer) {
     const cutRaw = await sharp(cutoutBuffer)
@@ -466,13 +526,13 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
       .toBuffer();
     const binCut = new Uint8Array(outW * outH);
     for (let i = 0; i < outW * outH; i++) {
-      binCut[i] = cutRaw[i * 4 + 3] >= 160 ? 255 : 0;
+      binCut[i] = cutRaw[i * 4 + 3] >= 180 ? 255 : 0;
     }
-    const trimPx = Math.max(2, Math.round(Math.max(outW, outH) / 480));
+    const trimPx = Math.max(4, Math.round(Math.max(outW, outH) / 300));
     cutAlpha = erodeMask(binCut, outW, outH, trimPx);
   }
 
-  // Also sample original image to protect bright exterior metallic paint / chrome roof rails right at mask edges
+  // Sample full-res original image luminance to snap glass boundaries cleanly onto real rubber seals & pillars
   const origRgb = await sharp(originalBuffer)
     .rotate()
     .resize(outW, outH, { fit: 'fill' })
@@ -481,31 +541,56 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     .raw()
     .toBuffer();
 
-  const outRgba = Buffer.alloc(outW * outH * 4);
+  const nPx = outW * outH;
+  const guideLum = new Float32Array(nPx);
+  const frontProbF = new Float32Array(nPx);
+  const rearProbF = new Float32Array(nPx);
+
+  for (let i = 0; i < nPx; i++) {
+    guideLum[i] = (0.299 * origRgb[i * 3] + 0.587 * origRgb[i * 3 + 1] + 0.114 * origRgb[i * 3 + 2]) / 255;
+    if (cutAlpha && cutAlpha[i] === 0) continue;
+
+    const mProb = fullMaskRgb[i * 3 + 2] / 255;
+    if (mProb >= 0.42) continue; // Keep side mirror housing 100% solid
+
+    const fProb = fullMaskRgb[i * 3] / 255;
+    const rProb = fullMaskRgb[i * 3 + 1] / 255;
+    if (fProb >= rProb) {
+      frontProbF[i] = smoothstep(0.46, 0.62, fProb);
+    } else {
+      rearProbF[i] = smoothstep(0.46, 0.62, rProb);
+    }
+  }
+
+  // Edge-preserving guided snap onto high-res window gasket edges (eps=0.016 snaps only to strong frame/seal edges,
+  // avoiding wavy wobbles on subtle interior curtain folds) + light anti-alias smoothing for CAD-clean curves
+  const snapRad = Math.max(4, Math.min(10, Math.round(Math.max(outW, outH) / 220)));
+  const frontSnapped = boxBlurF32(guidedSnapF32(guideLum, frontProbF, outW, outH, snapRad, 0.016), outW, outH, 2);
+  const rearSnapped = boxBlurF32(guidedSnapF32(guideLum, rearProbF, outW, outH, snapRad, 0.016), outW, outH, 2);
+
+  const outRgba = Buffer.alloc(nPx * 4);
   let glassPixelCount = 0;
   let frontPixelCount = 0;
   let rearPixelCount = 0;
 
-  // Estimate exterior car body paint color from lower-middle cutout pixels (for gentle edge-leak guard)
-  for (let i = 0; i < outW * outH; i++) {
+  for (let i = 0; i < nPx; i++) {
     if (cutAlpha && cutAlpha[i] === 0) continue;
+    if (fullMaskRgb[i * 3 + 2] >= 110) continue; // Mirror guard
 
-    let fVal = fullMaskRgb[i * 3];
-    let rVal = fullMaskRgb[i * 3 + 1];
-    if (fVal < 28 && rVal < 28) continue;
+    // Crisp S-curve eliminates weak fuzzy halos on pillars & paint trim
+    const fClean = smoothstep(0.32, 0.68, frontSnapped[i]);
+    const rClean = smoothstep(0.32, 0.68, rearSnapped[i]);
 
-    // Preserve crisp black frit / rubber seals right at the weak outer fringe of the mask
-    const r0 = origRgb[i * 3];
-    const g0 = origRgb[i * 3 + 1];
-    const b0 = origRgb[i * 3 + 2];
-    const lum = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
-
-    // Keep very soft boundary values sharp (suppress hazy < 55 fringes over dark trim)
-    if (fVal < 55 && lum < 0.22) fVal = 0;
-    if (rVal < 55 && lum < 0.22) rVal = 0;
+    let fVal = 0;
+    let rVal = 0;
+    if (fClean >= rClean && fClean > 0.05) {
+      fVal = Math.round(fClean * 255);
+    } else if (rClean > fClean && rClean > 0.05) {
+      rVal = Math.round(rClean * 255);
+    }
 
     const aVal = Math.max(fVal, rVal);
-    if (aVal < 24) continue;
+    if (aVal < 16) continue;
 
     outRgba[i * 4] = fVal;
     outRgba[i * 4 + 1] = rVal;
@@ -517,11 +602,9 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     else rearPixelCount++;
   }
 
-  // Slight 1.2px smooth feather so glass transitions seamlessly into window seals/pillars
   const maskPngBuffer = await sharp(outRgba, {
     raw: { width: outW, height: outH, channels: 4 },
   })
-    .blur(1.1)
     .png({ compressionLevel: 6 })
     .toBuffer();
 
