@@ -35,10 +35,10 @@ import {
 } from '@/lib/studio-presets';
 
 const GLASS_PRESETS = [
-  { id: 'clear', label: 'Clear Glass', tag: 'Light', front: 16, rear: 40, desc: 'Brighter background through glass' },
-  { id: 'factory', label: 'Factory Tint', tag: 'Default', front: 24, rear: 54, desc: 'Natural front + subtle tinted rear' },
-  { id: 'privacy', label: 'Dark Privacy', tag: 'Limo', front: 38, rear: 74, desc: 'Deeper charcoal rear privacy glass' },
-  { id: 'off', label: 'Original Glass', tag: 'Off', front: 0, rear: 0, desc: 'Disable see-through glass', off: true },
+  { id: 'clear', label: 'Clear Glass', tag: 'Light', front: 28, rear: 44, desc: 'More background visible through glass' },
+  { id: 'factory', label: 'Factory Tint', tag: 'Default', front: 42, rear: 58, desc: 'Balanced opacity front + tinted rear' },
+  { id: 'privacy', label: 'Dark Privacy', tag: 'Dark', front: 58, rear: 76, desc: 'Higher opacity darker privacy glass' },
+  { id: 'off', label: 'Original Glass', tag: 'Off', front: 0, rear: 0, desc: 'Keep 100% opaque original glass', off: true },
 ];
 
 function AdvancedSection({ label = 'Advanced', open, onToggle, children }) {
@@ -705,8 +705,8 @@ export default function EditorPropertiesPanel({
               const isSelected = gp.off
                 ? material.glassEnabled === false
                 : material.glassEnabled !== false &&
-                  Number(material.frontGlassTint ?? 24) === gp.front &&
-                  Number(material.rearGlassTint ?? 54) === gp.rear;
+                  Number(material.frontGlassTint ?? 42) === gp.front &&
+                  Number(material.rearGlassTint ?? 58) === gp.rear;
               return (
                 <button
                   key={gp.id}
@@ -749,14 +749,14 @@ export default function EditorPropertiesPanel({
             <div className="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200/80 space-y-2">
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[11px] text-text-secondary">
-                  <span className="font-semibold text-text-primary">Front Window Tint</span>
-                  <span className="font-mono text-text-primary">{material.frontGlassTint ?? 24}%</span>
+                  <span className="font-semibold text-text-primary">Front Glass Opacity</span>
+                  <span className="font-mono text-text-primary">{material.frontGlassTint ?? 42}%</span>
                 </div>
                 <input
                   type="range"
-                  min={0}
-                  max={90}
-                  value={material.frontGlassTint ?? 24}
+                  min={18}
+                  max={95}
+                  value={material.frontGlassTint ?? 42}
                   data-testid="editor-front-glass-tint-slider"
                   onChange={(e) => setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))}
                   onMouseUp={() => pushHistory()}
@@ -765,14 +765,14 @@ export default function EditorPropertiesPanel({
               </div>
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[11px] text-text-secondary">
-                  <span className="font-semibold text-text-primary">Rear Privacy Tint</span>
-                  <span className="font-mono text-text-primary">{material.rearGlassTint ?? 54}%</span>
+                  <span className="font-semibold text-text-primary">Rear Glass Opacity</span>
+                  <span className="font-mono text-text-primary">{material.rearGlassTint ?? 58}%</span>
                 </div>
                 <input
                   type="range"
-                  min={0}
-                  max={94}
-                  value={material.rearGlassTint ?? 54}
+                  min={22}
+                  max={95}
+                  value={material.rearGlassTint ?? 58}
                   data-testid="editor-rear-glass-tint-slider"
                   onChange={(e) => setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))}
                   onMouseUp={() => pushHistory()}

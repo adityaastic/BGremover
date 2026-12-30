@@ -1142,7 +1142,7 @@ export default function ImageEditorClient({
 
   const layerMeta = {
     branding: effectiveBranding.enabled ? (effectiveBranding.bannerEnabled ? 'Logo + Bar' : 'On') : 'Off',
-    car: hasImage ? (glassSeeThroughActive ? `Glass ${material.frontGlassTint ?? 24}/${material.rearGlassTint ?? 54}` : 'Cutout') : 'Empty',
+    car: hasImage ? (glassSeeThroughActive ? `Glass ${material.frontGlassTint ?? 42}/${material.rearGlassTint ?? 58}` : 'Cutout') : 'Empty',
     reflection: (effectiveRealism.reflectionIntensity || 0) > 0 ? `${effectiveRealism.reflectionIntensity}%` : 'Off',
     shadow: (effectiveRealism.shadowIntensity || 0) > 0 ? `${effectiveRealism.shadowIntensity}% · ${effectiveRealism.shadowBlur}px` : 'Off',
     background:

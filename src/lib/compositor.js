@@ -1506,28 +1506,21 @@ export async function compositeVehicleImage({
   const left = Math.round((canvasW - targetW) / 2 + offsetX * canvasW);
   const top = Math.round((canvasH - targetH) / 2 + (offsetY + defaultFloorOffsetY) * canvasH);
 
-  // TASK 1: True See-Through Automotive Glass Compositing (removes 100% old garage scene inside glass!)
+  // TASK 1: Smooth Opacity-Based Automotive Glass (lowers window alpha cleanly so new BG shows through!)
   if (hasBackground && bgCanvasPng && resizedGlassMask) {
-    const [carRawObj, bgRawObj] = await Promise.all([
-      sharp(resizedVehicle).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
-      sharp(bgCanvasPng).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
-    ]);
+    const carRawObj = await sharp(resizedVehicle)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
 
     compositeSeeThroughGlassInPlace({
       carRgba: carRawObj.data,
       carW: carRawObj.info.width,
       carH: carRawObj.info.height,
       glassMaskRgba: resizedGlassMask,
-      bgRgba: bgRawObj.data,
-      bgW: bgRawObj.info.width,
-      bgH: bgRawObj.info.height,
-      bgChannels: 4,
-      pasteLeft: left,
-      pasteTop: top,
       options: {
-        frontTint: material?.frontGlassTint ?? 24,
-        rearTint: material?.rearGlassTint ?? 54,
-        glarePreserve: material?.glassGlarePreserve ?? 45,
+        frontTint: material?.frontGlassTint ?? 42,
+        rearTint: material?.rearGlassTint ?? 58,
       },
     });
 

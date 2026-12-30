@@ -692,14 +692,14 @@ export default function BulkStudioClient({ initialUser }) {
                       <div className="space-y-0.5">
                         <div className="flex justify-between text-[10px] text-text-secondary">
                           <span>Front Tint</span>
-                          <span className="font-mono text-text-primary">{material.frontGlassTint ?? 24}%</span>
+                          <span className="font-mono text-text-primary">{material.frontGlassTint ?? 42}%</span>
                         </div>
                         <input
                           type="range"
-                          min={0}
-                          max={90}
+                          min={18}
+                          max={95}
                           disabled={running}
-                          value={material.frontGlassTint ?? 24}
+                          value={material.frontGlassTint ?? 42}
                           onChange={(e) =>
                             setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))
                           }
@@ -709,14 +709,14 @@ export default function BulkStudioClient({ initialUser }) {
                       <div className="space-y-0.5">
                         <div className="flex justify-between text-[10px] text-text-secondary">
                           <span>Rear Tint</span>
-                          <span className="font-mono text-text-primary">{material.rearGlassTint ?? 54}%</span>
+                          <span className="font-mono text-text-primary">{material.rearGlassTint ?? 58}%</span>
                         </div>
                         <input
                           type="range"
-                          min={0}
-                          max={94}
+                          min={22}
+                          max={95}
                           disabled={running}
-                          value={material.rearGlassTint ?? 54}
+                          value={material.rearGlassTint ?? 58}
                           onChange={(e) =>
                             setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))
                           }

@@ -3,45 +3,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { compositeSeeThroughGlassInPlace } from '@/lib/vehicle-glass-compositor';
 
-function parseHexRgb(hex = '#FFFFFF') {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || '').trim());
-  if (!m) return [225, 228, 232];
-  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-}
-
 /**
- * Live Browser See-Through Automotive Glass Compositor:
+ * Live Browser Automotive Glass Opacity Layer:
  * Uses the exact same `compositeSeeThroughGlassInPlace` engine as server-side `compositor.js`
- * so switching backgrounds, moving/scaling/flipping the car, or adjusting Front/Rear tint
- * updates the see-through windows live in real time — 1:1 with Downloads & Bulk Mode.
+ * to lower the alpha/opacity strictly inside the smooth 2-zone glass mask so the live background
+ * behind the car naturally shows through at 60 FPS with zero seam offset, zero stretch, and zero distortion.
  */
 export default function VehicleGlassCanvas({
   cutoutUrl,
   glassMaskUrl,
-  bgType = 'transparent',
-  bgUrl = '',
-  bgColor = '#FFFFFF',
-  bgTransform = { x: 0, y: 0, scale: 1 },
   transform = { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 },
-  floorOffsetY = 0.05,
   material = {},
-  stageRef,
-  zoom = 1,
   active = false,
   onReadyChange,
 }) {
   const canvasRef = useRef(null);
   const cutoutImgRef = useRef(null);
   const maskImgRef = useRef(null);
-  const bgImgRef = useRef(null);
-  const offBgRef = useRef(null);
   const offMaskRef = useRef(null);
-  const offSliceRef = useRef(null);
   const rafRef = useRef(0);
 
   const [cutVer, setCutVer] = useState(0);
   const [maskVer, setMaskVer] = useState(0);
-  const [bgVer, setBgVer] = useState(0);
 
   // Load cutout image once per URL
   useEffect(() => {
@@ -90,28 +73,8 @@ export default function VehicleGlassCanvas({
     };
   }, [glassMaskUrl]);
 
-  // Load background image once per URL
-  useEffect(() => {
-    if (!bgUrl || bgType === 'solid' || bgType === 'transparent') {
-      bgImgRef.current = null;
-      setBgVer((v) => v + 1);
-      return;
-    }
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (cancelled) return;
-      bgImgRef.current = img;
-      setBgVer((v) => v + 1);
-    };
-    img.src = bgUrl;
-    return () => {
-      cancelled = true;
-    };
-  }, [bgUrl, bgType]);
-
-  // Live 60 FPS RAF recomposition whenever background, car transform, or tint changes
+  // Apply smooth glass opacity reduction whenever cutout, mask, or tint sliders change.
+  // Native browser alpha compositing lets the real background show through automatically while dragging/zooming/rotating!
   useEffect(() => {
     if (!active) {
       onReadyChange?.(false);
@@ -127,7 +90,7 @@ export default function VehicleGlassCanvas({
 
       const natW = cutImg.naturalWidth || 800;
       const natH = cutImg.naturalHeight || 600;
-      const maxWork = 900;
+      const maxWork = 1200;
       const workScale = Math.min(1, maxWork / Math.max(natW, natH));
       const w = Math.max(64, Math.round(natW * workScale));
       const h = Math.max(64, Math.round(natH * workScale));
@@ -142,7 +105,6 @@ export default function VehicleGlassCanvas({
       ctx.drawImage(cutImg, 0, 0, w, h);
       const carImgData = ctx.getImageData(0, 0, w, h);
 
-      // Prepare aligned glass mask ImageData
       let mCanvas = offMaskRef.current;
       if (!mCanvas) {
         mCanvas = document.createElement('canvas');
@@ -157,142 +119,14 @@ export default function VehicleGlassCanvas({
       mctx.drawImage(maskImg, 0, 0, w, h);
       const maskImgData = mctx.getImageData(0, 0, w, h);
 
-      // Sample exact aligned background pixels directly behind this car canvas on the live stage!
-      let bgRgba = null;
-      let bgW = 0;
-      let bgH = 0;
-      let pasteLeft = 0;
-      let pasteTop = 0;
-      const solidRgb = bgType === 'solid' ? parseHexRgb(bgColor) : null;
-
-      const bgImg = bgImgRef.current;
-      const stageEl = stageRef?.current;
-      if (bgImg && bgType !== 'solid' && bgType !== 'transparent') {
-        const stageRect = stageEl?.getBoundingClientRect();
-        const carRect = canvas.getBoundingClientRect();
-
-        // Render transformed background into reusable stage buffer matching stage aspect
-        const stageAspect =
-          stageRect && stageRect.height > 10 ? stageRect.width / stageRect.height : 1.6;
-        bgW = 960;
-        bgH = Math.max(240, Math.round(bgW / stageAspect));
-
-        let bCanvas = offBgRef.current;
-        if (!bCanvas) {
-          bCanvas = document.createElement('canvas');
-          offBgRef.current = bCanvas;
-        }
-        if (bCanvas.width !== bgW || bCanvas.height !== bgH) {
-          bCanvas.width = bgW;
-          bCanvas.height = bgH;
-        }
-        const bctx = bCanvas.getContext('2d', { willReadFrequently: true });
-        bctx.clearRect(0, 0, bgW, bgH);
-
-        // Match CSS `object-cover` + `bgTransform` (translate + scale around center)
-        const bNatW = bgImg.naturalWidth || bgW;
-        const bNatH = bgImg.naturalHeight || bgH;
-        const coverScale = Math.max(bgW / bNatW, bgH / bNatH);
-        const drawW = bNatW * coverScale;
-        const drawH = bNatH * coverScale;
-
-        bctx.save();
-        bctx.translate(
-          bgW / 2 + (bgTransform?.x || 0) * bgW,
-          bgH / 2 + (bgTransform?.y || 0) * bgH
-        );
-        bctx.scale(bgTransform?.scale || 1, bgTransform?.scale || 1);
-        bctx.drawImage(bgImg, -drawW / 2, -drawH / 2, drawW, drawH);
-        bctx.restore();
-
-        // Project the exact `object-contain` rendered image rectangle (NOT the outer letterboxed canvas box!)
-        // directly into the car canvas's (w x h) local space so wall seams & horizon lines align 1:1 with zero stretch!
-        let relLeft = 0.08;
-        let relTop = 0.12;
-        let relW = 0.84;
-        let relH = 0.76;
-
-        if (stageRect && carRect && stageRect.width > 10 && stageRect.height > 10 && carRect.width > 10 && carRect.height > 10) {
-          const boxW = carRect.width;
-          const boxH = carRect.height;
-          const imgAspect = w / Math.max(1, h);
-          const boxAspect = boxW / Math.max(1, boxH);
-          let contentW = boxW;
-          let contentH = boxH;
-          let offsetX = 0;
-          let offsetY = 0;
-          if (imgAspect > boxAspect) {
-            contentH = boxW / imgAspect;
-            offsetY = (boxH - contentH) / 2;
-          } else {
-            contentW = boxH * imgAspect;
-            offsetX = (boxW - contentW) / 2;
-          }
-          relLeft = (carRect.left + offsetX - stageRect.left) / stageRect.width;
-          relTop = (carRect.top + offsetY - stageRect.top) / stageRect.height;
-          relW = contentW / stageRect.width;
-          relH = contentH / stageRect.height;
-        } else {
-          const effS = (transform?.scale || 0.85) * 0.94;
-          relW = 0.88 * effS;
-          relH = 0.72 * effS;
-          relLeft = (1 - relW) / 2 + (transform?.x || 0);
-          relTop = (1 - relH) / 2 + (transform?.y || 0) + floorOffsetY;
-        }
-
-        // Extract the background region matching the car's exact content box, and flip horizontally if car is flipped
-        // (because this canvas itself is flipped via CSS scaleX(-1) to stay locked with the cutout!)
-        let bgSliceCanvas = offSliceRef.current;
-        if (!bgSliceCanvas) {
-          bgSliceCanvas = document.createElement('canvas');
-          offSliceRef.current = bgSliceCanvas;
-        }
-        if (bgSliceCanvas.width !== w || bgSliceCanvas.height !== h) {
-          bgSliceCanvas.width = w;
-          bgSliceCanvas.height = h;
-        }
-        const sctx = bgSliceCanvas.getContext('2d', { willReadFrequently: true });
-        sctx.save();
-        sctx.clearRect(0, 0, w, h);
-        if (transform?.flipX) {
-          sctx.translate(w, 0);
-          sctx.scale(-1, 1);
-        }
-        sctx.drawImage(
-          bCanvas,
-          relLeft * bgW,
-          relTop * bgH,
-          Math.max(1, relW * bgW),
-          Math.max(1, relH * bgH),
-          0,
-          0,
-          w,
-          h
-        );
-        sctx.restore();
-        bgRgba = sctx.getImageData(0, 0, w, h).data;
-        bgW = w;
-        bgH = h;
-        pasteLeft = 0;
-        pasteTop = 0;
-      }
-
       compositeSeeThroughGlassInPlace({
         carRgba: carImgData.data,
         carW: w,
         carH: h,
         glassMaskRgba: maskImgData.data,
-        bgRgba,
-        bgW,
-        bgH,
-        bgChannels: 4,
-        pasteLeft,
-        pasteTop,
-        solidBgRgb: solidRgb,
         options: {
-          frontTint: material?.frontGlassTint ?? 24,
-          rearTint: material?.rearGlassTint ?? 54,
-          glarePreserve: material?.glassGlarePreserve ?? 45,
+          frontTint: material?.frontGlassTint ?? 42,
+          rearTint: material?.rearGlassTint ?? 58,
         },
       });
 
@@ -307,23 +141,8 @@ export default function VehicleGlassCanvas({
     active,
     cutVer,
     maskVer,
-    bgVer,
-    bgType,
-    bgColor,
-    bgTransform?.x,
-    bgTransform?.y,
-    bgTransform?.scale,
-    transform?.x,
-    transform?.y,
-    transform?.scale,
-    transform?.flipX,
-    transform?.rotate,
-    floorOffsetY,
-    zoom,
     material?.frontGlassTint,
     material?.rearGlassTint,
-    material?.glassGlarePreserve,
-    stageRef,
   ]);
 
   if (!active || !cutoutUrl || !glassMaskUrl) return null;
