@@ -441,7 +441,7 @@ async function buildFloorLightReflectionOverlay(
  *  2. Subtle overhead ceiling softbox sheen along upper roofline/hood/shoulder curves
  *  3. Strictly excludes lower bumpers, matte trim, and tires so blacks stay deep & crisp.
  */
-async function applyShowroomLightReflectionsOnVehicle(vehiclePng, bgLights, realism = {}) {
+async function applyShowroomLightReflectionsOnVehicle(vehiclePng, bgLights, realism = {}, hasGlassMask = false) {
   const lightIntensity = Math.max(0, Math.min(100, Number(realism?.lightReflectionIntensity ?? 65)));
   const factor = lightIntensity / 100;
   if (factor <= 0.02 || !bgLights) return vehiclePng;
@@ -519,8 +519,9 @@ async function applyShowroomLightReflectionsOnVehicle(vehiclePng, bgLights, real
 
       let screenAmt = 0;
 
-      // 1. Crisp studio LED tube reflection inside tinted dark/medium cabin windows
-      if (y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.40 && sat < 0.30) {
+      // 1. Legacy LED tube reflection heuristic ONLY when no dedicated see-through glass mask is active
+      // (avoids stamping speckled white garage-truss ghosts onto clean composited windows!)
+      if (!hasGlassMask && y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.40 && sat < 0.30) {
         const tubeAlpha = tubeMask[idx + 3] / 255;
         if (tubeAlpha > 0.02) {
           const glassWeight = lum < 0.25 ? 1 : Math.max(0, (0.40 - lum) / 0.15);
@@ -1489,7 +1490,12 @@ export async function compositeVehicleImage({
     resizedVehicle = await harmonizeVehicleLighting(resizedVehicle, bgCanvasPng);
   }
   if (hasBackground && bgLights && lightReflVal > 0) {
-    resizedVehicle = await applyShowroomLightReflectionsOnVehicle(resizedVehicle, bgLights, realism);
+    resizedVehicle = await applyShowroomLightReflectionsOnVehicle(
+      resizedVehicle,
+      bgLights,
+      realism,
+      Boolean(resizedGlassMask)
+    );
   }
 
   const hasBottomBanner =
@@ -1519,8 +1525,8 @@ export async function compositeVehicleImage({
       pasteLeft: left,
       pasteTop: top,
       options: {
-        frontTint: material?.frontGlassTint ?? 38,
-        rearTint: material?.rearGlassTint ?? 68,
+        frontTint: material?.frontGlassTint ?? 30,
+        rearTint: material?.rearGlassTint ?? 70,
         glarePreserve: material?.glassGlarePreserve ?? 45,
       },
     });

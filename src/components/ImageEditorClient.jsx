@@ -1994,6 +1994,7 @@ export default function ImageEditorClient({
                             visible={hasVisibleBg && (effectiveRealism.lightReflectionIntensity ?? 0) > 0}
                             flipX={Boolean(transform.flipX)}
                             intensity={effectiveRealism.lightReflectionIntensity ?? 0}
+                            hasGlassMask={glassSeeThroughActive}
                           />
                         ) : null}
 

@@ -164,6 +164,7 @@ export function VehicleGlassLightOverlay({
   visible = false,
   flipX = false,
   intensity = 68,
+  hasGlassMask = false,
 }) {
   const canvasRef = useRef(null);
   const infoRef = useRef(null);
@@ -287,7 +288,10 @@ export function VehicleGlassLightOverlay({
         const sat = maxC > 1 ? (maxC - minC) / maxC : 0;
 
         let amt = 0;
-        if (y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.38 && sat < 0.28) {
+        // NEVER run the legacy dark-pixel luminance heuristic over windows when true see-through
+        // glass compositing is active — it reads raw old garage trusses from cutoutUrl and stamps
+        // speckled white ghosts directly on top of the clean composited windows!
+        if (!hasGlassMask && y >= yGlassStart && x >= xInsetL && x <= xInsetR && lum < 0.38 && sat < 0.28) {
           const ta = tubeData[idx + 3] / 255;
           if (ta > 0.02) {
             const gw = lum < 0.24 ? 1 : Math.max(0, (0.38 - lum) / 0.14);
@@ -311,7 +315,7 @@ export function VehicleGlassLightOverlay({
     }
 
     ctx.putImageData(out, 0, 0);
-  }, [readyVersion, visible, intensity]);
+  }, [readyVersion, visible, intensity, hasGlassMask]);
 
   if (!visible || !cutoutUrl || Number(intensity ?? 0) <= 0) return null;
 
