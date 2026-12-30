@@ -116,6 +116,7 @@ export default function EditorPropertiesPanel({
   detectingGlass,
   onRedetectGlass,
   onSwitchToGlassBrush,
+  onSwitchToCutoutTouchUp,
   // Brush / Free Cut
   maskTarget,
   setMaskTarget,
@@ -205,6 +206,17 @@ export default function EditorPropertiesPanel({
             {processing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
             {processing ? 'Processing...' : hasImage ? 'Replace Vehicle Photo' : 'Upload Vehicle Photo'}
           </button>
+
+          {hasImage ? (
+            <button
+              type="button"
+              onClick={onSwitchToCutoutTouchUp}
+              data-testid="editor-touchup-cutout-btn"
+              className="btn-outline w-full !py-1.5 text-xs"
+            >
+              <Eraser className="w-3.5 h-3.5 text-red-500" /> Touch Up Car Cutout (Remove / Restore)
+            </button>
+          ) : null}
 
           {/* Placement Presets FIRST */}
           <div className="space-y-1.5">
@@ -1044,11 +1056,11 @@ export default function EditorPropertiesPanel({
               type="button"
               onClick={() => {
                 setMaskTarget('cutout');
-                setBrushMode('restore');
+                setBrushMode('erase');
               }}
               className={`py-1.5 rounded-lg text-xs font-medium border ${
                 maskTarget === 'cutout'
-                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-white text-text-secondary border-gray-200'
               }`}
             >

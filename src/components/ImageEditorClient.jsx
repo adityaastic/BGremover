@@ -1203,6 +1203,12 @@ export default function ImageEditorClient({
       setBrushMode('front');
       selectTool('brush');
     },
+    onSwitchToCutoutTouchUp: () => {
+      setMaskTarget('cutout');
+      setDrawTool('brush');
+      setBrushMode('erase');
+      selectTool('brush');
+    },
     maskTarget,
     setMaskTarget,
     drawTool,
@@ -2029,6 +2035,10 @@ export default function ImageEditorClient({
                           onDirtyChange={setBrushDirty}
                           onSavingChange={setBrushSaving}
                           onLiveMaskPreview={(dataUrl) => setLiveGlassMaskPreview(dataUrl)}
+                          onSwitchTarget={(nextTarget) => {
+                            setMaskTarget(nextTarget);
+                            setBrushMode(nextTarget === 'cutout' ? 'erase' : 'front');
+                          }}
                           onCutoutSaved={(newCutoutUrl) => {
                             setProject((prev) => (prev ? { ...prev, cutoutUrl: newCutoutUrl } : prev));
                             setAiWarning('');

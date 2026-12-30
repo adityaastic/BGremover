@@ -457,8 +457,8 @@ export default function EditorOptionsBar({
                   setBrushMode('front');
                 }}
                 data-testid="brush-target-glass"
-                className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                  maskTarget === 'glass' ? 'bg-[#0B0D12] text-white' : 'text-text-secondary'
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                  maskTarget === 'glass' ? 'bg-sky-600 text-white' : 'text-text-secondary hover:text-text-primary'
                 }`}
               >
                 Glass
@@ -467,14 +467,14 @@ export default function EditorOptionsBar({
                 type="button"
                 onClick={() => {
                   setMaskTarget('cutout');
-                  setBrushMode('restore');
+                  setBrushMode('erase');
                 }}
                 data-testid="brush-target-cutout"
-                className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                  maskTarget === 'cutout' ? 'bg-[#0B0D12] text-white' : 'text-text-secondary'
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                  maskTarget === 'cutout' ? 'bg-emerald-600 text-white' : 'text-text-secondary hover:text-text-primary'
                 }`}
               >
-                Cutout
+                Car Cutout
               </button>
             </div>
 
@@ -578,7 +578,7 @@ export default function EditorOptionsBar({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="sticky right-0 flex items-center gap-1.5 shrink-0 bg-white/95 backdrop-blur-sm pl-2.5 shadow-[-10px_0_12px_rgba(255,255,255,0.95)]">
             {maskTarget === 'glass' ? (
               <button
                 type="button"

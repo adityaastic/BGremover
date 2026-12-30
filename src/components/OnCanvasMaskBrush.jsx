@@ -34,6 +34,7 @@ const OnCanvasMaskBrush = forwardRef(function OnCanvasMaskBrush(
     onCutoutSaved,
     onGlassMaskSaved,
     onLiveMaskPreview,
+    onSwitchTarget,
     onError,
   },
   ref
@@ -718,13 +719,38 @@ const OnCanvasMaskBrush = forwardRef(function OnCanvasMaskBrush(
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.globalAlpha = opacity;
+        // Soft feathered Restore from original photo (matches Brush Feather / Softness cleanly!)
+        const stampSize = Math.max(8, Math.ceil(radius * 2 + 4));
+        const half = stampSize / 2;
+        const stamp = document.createElement('canvas');
+        stamp.width = stampSize;
+        stamp.height = stampSize;
+        const stx = stamp.getContext('2d');
+        stx.drawImage(
+          orig,
+          cx - half,
+          cy - half,
+          stampSize,
+          stampSize,
+          0,
+          0,
+          stampSize,
+          stampSize
+        );
+        stx.globalCompositeOperation = 'destination-in';
+        if (brushSoftness > 5) {
+          const grad = stx.createRadialGradient(half, half, radius * innerRatio, half, half, radius);
+          grad.addColorStop(0, `rgba(0,0,0,${opacity})`);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          stx.fillStyle = grad;
+        } else {
+          stx.fillStyle = `rgba(0,0,0,${opacity})`;
+        }
+        stx.beginPath();
+        stx.arc(half, half, radius, 0, Math.PI * 2);
+        stx.fill();
         ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(orig, 0, 0, work.width, work.height);
+        ctx.drawImage(stamp, cx - half, cy - half);
       }
       ctx.restore();
     }
@@ -871,6 +897,33 @@ const OnCanvasMaskBrush = forwardRef(function OnCanvasMaskBrush(
           transform: `scaleX(${flipX ? -1 : 1})`,
         }}
       />
+
+      {/* Active Target Pill — prevents accidentally trying to erase car parts while in Glass mode */}
+      {!loading ? (
+        <div
+          className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1 rounded-full bg-[#0B0D12]/85 text-white text-[11px] shadow-md border border-white/15 backdrop-blur-sm whitespace-nowrap"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <span
+              className={`w-2 h-2 rounded-full ${isGlass ? 'bg-sky-400' : 'bg-emerald-400'}`}
+            />
+            {isGlass
+              ? `Editing: Window Glass (${brushMode === 'erase' ? 'Erase' : brushMode === 'rear' ? 'Rear' : 'Front'})`
+              : `Editing: Car Cutout (${brushMode === 'erase' ? 'Remove Extra' : 'Restore Car'})`}
+          </span>
+          {onSwitchTarget ? (
+            <button
+              type="button"
+              onClick={() => onSwitchTarget(isGlass ? 'cutout' : 'glass')}
+              data-testid="canvas-switch-mask-target-btn"
+              className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-semibold text-white transition-colors"
+            >
+              {isGlass ? 'Switch to Car Cutout' : 'Switch to Window Glass'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Floating Point Cut controls on canvas (desktop + mobile touch friendly) */}
       {drawTool === 'polygon' && polyCount > 0 ? (
