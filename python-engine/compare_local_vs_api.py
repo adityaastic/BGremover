@@ -43,12 +43,21 @@ STUDIO_PROMPT = (
 def call_gemini_image_edit(orig_path: str, bg_path: str, api_key: str, model: str = "gemini-2.5-flash-image") -> Image.Image:
     def b64_img(p):
         buf = io.BytesIO()
-        ImageOps.exif_transpose(Image.open(p)).convert("RGB").save(buf, format="JPEG", quality=92)
+        im = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+        im.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+        im.save(buf, format="JPEG", quality=92)
         return base64.b64encode(buf.getvalue()).decode("ascii")
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    payload = {
+    candidates = [
+        (f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", {"X-goog-api-key": api_key}),
+        (f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent?key={api_key}", {}),
+        ("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent", {"X-goog-api-key": api_key}),
+        ("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-image-preview:generateContent?key=" + api_key, {}),
+    ]
+
+    payload = json.dumps({
         "contents": [{
+            "role": "user",
             "parts": [
                 {"text": STUDIO_PROMPT},
                 {"inline_data": {"mime_type": "image/jpeg", "data": b64_img(orig_path)}},
@@ -56,23 +65,29 @@ def call_gemini_image_edit(orig_path: str, bg_path: str, api_key: str, model: st
             ]
         }],
         "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    }).encode("utf-8")
 
-    for cand in data.get("candidates", []):
-        for part in cand.get("content", {}).get("parts", []):
-            inline = part.get("inlineData") or part.get("inline_data")
-            if inline and inline.get("data"):
-                raw = base64.b64decode(inline["data"])
-                return Image.open(io.BytesIO(raw)).convert("RGB")
-    raise RuntimeError(f"Gemini returned no image part: {json.dumps(data)[:400]}")
+    last_err = None
+    for url, extra_hdr in candidates:
+        try:
+            hdrs = {"Content-Type": "application/json", **extra_hdr}
+            req = urllib.request.Request(url, data=payload, headers=hdrs, method="POST")
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for cand in data.get("candidates", []):
+                for part in cand.get("content", {}).get("parts", []):
+                    inline = part.get("inlineData") or part.get("inline_data")
+                    if inline and inline.get("data"):
+                        raw = base64.b64decode(inline["data"])
+                        print("Used Gemini endpoint:", url.split("?")[0])
+                        return Image.open(io.BytesIO(raw)).convert("RGB")
+            last_err = f"No image part from {url.split('?')[0]}: {json.dumps(data)[:250]}"
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")[:300]
+            last_err = f"HTTP {e.code} on {url.split('?')[0]}: {body}"
+        except Exception as e:
+            last_err = f"{type(e).__name__} on {url.split('?')[0]}: {e}"
+    raise RuntimeError(last_err or "Gemini image edit failed on all endpoints")
 
 
 def call_openai_image_edit(orig_path: str, bg_path: str, api_key: str) -> Image.Image:
