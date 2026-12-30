@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import path from 'path';
+import sharp from 'sharp';
 import Decimal from 'decimal.js';
 import connectDB from '@/lib/db';
 import { User, Project, UploadedFile } from '@/models';
@@ -15,6 +16,12 @@ import { getExtension, persistFileBuffer } from '@/lib/storage';
 import { removeBackgroundLocal } from '@/lib/bg-remover';
 import { segmentCarGlassMask } from '@/lib/car-glass-segmenter';
 import { compositeVehicleImage } from '@/lib/compositor';
+import {
+  isGeminiStudioConfigured,
+  resolveBackgroundBufferForGemini,
+  renderCarInStudioWithGemini,
+} from '@/lib/gemini-studio';
+import { getBuiltinBackgroundById } from '@/lib/backgrounds';
 import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { checkRateLimit, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
@@ -69,6 +76,8 @@ export async function POST(request) {
     const outputWidth = Math.max(0, Math.min(4096, Number(formData.get('outputWidth') || 0)));
     const outputHeight = Math.max(0, Math.min(4096, Number(formData.get('outputHeight') || 0)));
     const qualityPct = Math.max(50, Math.min(100, Number(formData.get('qualityPct') || 92)));
+    const engineMode = String(formData.get('engineMode') || 'local').toLowerCase() === 'gemini' ? 'gemini' : 'local';
+    const removeRoofExtras = String(formData.get('removeRoofExtras') ?? 'true').toLowerCase() !== 'false';
 
     let transform = { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
     try {
@@ -112,38 +121,70 @@ export async function POST(request) {
       folder: 'autocut-originals',
     });
 
-    // 2. Run Three-Layer Local AI Background Removal
-    const aiResult = await removeBackgroundLocal(inputBuffer, { jobId });
-
     const baseName =
       path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'vehicle';
-    const cutoutStored = await persistFileBuffer({
-      buffer: aiResult.pngBuffer,
-      originalName: `${baseName}_cutout.png`,
-      mimeType: 'image/png',
-      folder: 'autocut-cutouts',
-    });
 
-    // 2B. Dedicated ONNX Automotive Glass Segmentation for see-through windows in bulk mode
-    let glassMaskBuffer = null;
-    let glassMaskUrl = '';
-    if (vehicleType === 'car' && material?.glassEnabled !== false) {
+    // Optional fast-path: Direct Gemini AI Studio Render (skips slow local CPU BiRefNet + glass matting!)
+    let geminiRendered = null;
+    if (engineMode === 'gemini' && backgroundType !== 'transparent' && isGeminiStudioConfigured()) {
       try {
-        const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
-        if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
-          glassMaskBuffer = glassRes.maskPngBuffer;
-          const glassStored = await persistFileBuffer({
-            buffer: glassRes.maskPngBuffer,
-            originalName: `${baseName}_glass_mask.png`,
-            mimeType: 'image/png',
-            folder: 'autocut-masks',
-          });
-          glassMaskUrl = glassStored.url;
-        }
-      } catch (glassErr) {
-        console.warn('Bulk auto car-glass segmentation skipped:', glassErr?.message || glassErr);
+        const bgBuf = await resolveBackgroundBufferForGemini({
+          backgroundType,
+          backgroundId,
+          backgroundColor: bgColor,
+          customBackgroundUrl,
+        });
+        const presetMeta = backgroundType === 'preset' ? getBuiltinBackgroundById(backgroundId) : null;
+        geminiRendered = await renderCarInStudioWithGemini({
+          originalCarBuffer: inputBuffer,
+          backgroundBuffer: bgBuf,
+          options: {
+            removeRoofExtras,
+            floorReflection: Number(realism?.reflectionIntensity || 0) > 15,
+            glassStyle: 'factory',
+            hasBottomBanner: presetMeta?.category === 'Dealership',
+          },
+        });
+      } catch (gemErr) {
+        console.warn('Bulk Gemini AI Studio failed, falling back to local engine:', gemErr?.message || gemErr);
       }
     }
+
+    let aiResult = null;
+    let cutoutStored = null;
+    let glassMaskBuffer = null;
+    let glassMaskUrl = '';
+
+    if (!geminiRendered) {
+      // 2. Run Three-Layer Local AI Background Removal
+      aiResult = await removeBackgroundLocal(inputBuffer, { jobId });
+      cutoutStored = await persistFileBuffer({
+        buffer: aiResult.pngBuffer,
+        originalName: `${baseName}_cutout.png`,
+        mimeType: 'image/png',
+        folder: 'autocut-cutouts',
+      });
+
+      // 2B. Dedicated ONNX Automotive Glass Segmentation for see-through windows in bulk mode
+      if (vehicleType === 'car' && material?.glassEnabled !== false) {
+        try {
+          const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
+          if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
+            glassMaskBuffer = glassRes.maskPngBuffer;
+            const glassStored = await persistFileBuffer({
+              buffer: glassRes.maskPngBuffer,
+              originalName: `${baseName}_glass_mask.png`,
+              mimeType: 'image/png',
+              folder: 'autocut-masks',
+            });
+            glassMaskUrl = glassStored.url;
+          }
+        } catch (glassErr) {
+          console.warn('Bulk auto car-glass segmentation skipped:', glassErr?.message || glassErr);
+        }
+      }
+    }
+
     const finalMaterial = {
       ...DEFAULT_MATERIAL,
       ...(material || {}),
@@ -172,26 +213,55 @@ export async function POST(request) {
     userDoc.totalImagesProcessed = Number(userDoc.totalImagesProcessed || 0) + 1;
     await userDoc.save();
 
-    // 3. Render consistent showroom composite with shared realism, scale, see-through glass & custom branding
+    // 3. Render consistent showroom composite (either Gemini AI Studio or local compositor)
     const exportQuality = unlimited || !isFreeQuota ? 'hd' : '500kb';
-    const rendered = await compositeVehicleImage({
-      cutoutUrl: cutoutStored.url,
-      cutoutBuffer: aiResult.pngBuffer,
-      glassMaskBuffer,
-      backgroundType,
-      backgroundId,
-      bgColor,
-      customBackgroundUrl,
-      transform,
-      realism,
-      material: finalMaterial,
-      branding,
-      quality: exportQuality,
-      format: backgroundType === 'transparent' ? (requestedFormat === 'webp' ? 'webp' : 'png') : requestedFormat,
-      outputWidth,
-      outputHeight,
-      qualityPct,
-    });
+    let rendered;
+    if (geminiRendered) {
+      let pipe = sharp(geminiRendered.buffer);
+      if (outputWidth > 0 && outputHeight > 0) {
+        pipe = pipe.resize(outputWidth, outputHeight, { fit: 'cover' });
+      }
+      const fmt = requestedFormat === 'png' ? 'png' : requestedFormat === 'webp' ? 'webp' : 'jpeg';
+      let buf =
+        fmt === 'png'
+          ? await pipe.png({ compressionLevel: 7 }).toBuffer()
+          : fmt === 'webp'
+            ? await pipe.webp({ quality: qualityPct }).toBuffer()
+            : await pipe.jpeg({ quality: qualityPct, mozjpeg: true }).toBuffer();
+      if (exportQuality === '500kb' && buf.length > 500 * 1024) {
+        buf = await sharp(geminiRendered.buffer)
+          .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: 78, mozjpeg: true })
+          .toBuffer();
+      }
+      const m = await sharp(buf).metadata();
+      rendered = {
+        buffer: buf,
+        width: m.width || geminiRendered.width,
+        height: m.height || geminiRendered.height,
+        mimeType: fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg',
+        ext: fmt === 'png' ? 'png' : fmt === 'webp' ? 'webp' : 'jpg',
+      };
+    } else {
+      rendered = await compositeVehicleImage({
+        cutoutUrl: cutoutStored.url,
+        cutoutBuffer: aiResult.pngBuffer,
+        glassMaskBuffer,
+        backgroundType,
+        backgroundId,
+        bgColor,
+        customBackgroundUrl,
+        transform,
+        realism,
+        material: finalMaterial,
+        branding,
+        quality: exportQuality,
+        format: backgroundType === 'transparent' ? (requestedFormat === 'webp' ? 'webp' : 'png') : requestedFormat,
+        outputWidth,
+        outputHeight,
+        qualityPct,
+      });
+    }
 
     const finalStored = await persistFileBuffer({
       buffer: rendered.buffer,
@@ -221,9 +291,9 @@ export async function POST(request) {
       originalUrl: originalStored.url,
       originalStoredName: originalStored.storedName,
       originalStorageProvider: originalStored.provider,
-      cutoutUrl: cutoutStored.url,
-      cutoutStoredName: cutoutStored.storedName,
-      cutoutStorageProvider: cutoutStored.provider,
+      cutoutUrl: cutoutStored?.url || finalStored.url,
+      cutoutStoredName: cutoutStored?.storedName || finalStored.storedName,
+      cutoutStorageProvider: cutoutStored?.provider || finalStored.provider,
       finalUrl: finalStored.url,
       finalStoredName: finalStored.storedName,
       finalStorageProvider: finalStored.provider,
@@ -238,8 +308,8 @@ export async function POST(request) {
       height: rendered.height,
       isFreeQuota,
       unitCostUsd,
-      processingMs: aiResult.processingMs,
-      modelUsed: aiResult.modelId,
+      processingMs: geminiRendered?.processingMs || aiResult?.processingMs || 0,
+      modelUsed: geminiRendered?.modelUsed || aiResult?.modelId || '',
     });
 
     return NextResponse.json(
@@ -258,8 +328,8 @@ export async function POST(request) {
           height: projectDoc.height,
           quality: exportQuality,
           fileBytes: rendered.buffer.length,
-          processingMs: aiResult.processingMs,
-          layer2Mode: aiResult.layer2?.mode || 'hard-edge-refinement',
+          processingMs: projectDoc.processingMs,
+          layer2Mode: geminiRendered ? 'gemini-ai-studio' : aiResult?.layer2?.mode || 'hard-edge-refinement',
         },
         usage: formatUsageSummary(userDoc),
       },

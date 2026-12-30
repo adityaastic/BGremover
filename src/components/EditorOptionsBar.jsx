@@ -61,6 +61,11 @@ export default function EditorOptionsBar({
   material,
   setMaterial,
   onSwitchTool,
+  // Gemini AI Studio
+  aiRendering = false,
+  aiRenderActive = false,
+  onAiStudioRender,
+  onExitAiRender,
   // Mask brush / Free Cut options
   maskTarget,
   setMaskTarget,
@@ -716,16 +721,42 @@ export default function EditorOptionsBar({
         </div>
       ) : null}
 
-      {/* Quick 1-click Auto Showroom button on right end (when not in brush mode) */}
+      {/* Quick AI Studio (Gemini) + 1-Click Local Studio buttons on right end */}
       {activeTool !== 'brush' && hasImage ? (
-        <button
-          type="button"
-          onClick={() => applyStudioLook(STUDIO_LOOK_PRESETS[0], true)}
-          title="Apply Kia Lallier Showroom + Target Ground Shadow + See-Through Glass in 1 click"
-          className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-accent-soft text-accent border border-accent/25 hover:bg-accent hover:text-white transition-colors shrink-0"
-        >
-          <Sparkles className="w-3 h-3" /> 1-Click Studio
-        </button>
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {aiRenderActive ? (
+            <button
+              type="button"
+              onClick={onExitAiRender}
+              className="px-2 py-1 rounded-md text-[11px] font-medium bg-white text-text-secondary border border-gray-200 hover:border-gray-400"
+            >
+              Edit Layers
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={aiRendering}
+            onClick={onAiStudioRender}
+            data-testid="ai-studio-render-btn"
+            title="Photorealistic Gemini AI Studio render — spotless see-through windows, studio reflections & dealership shadows"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-sm hover:from-sky-500 hover:to-indigo-500 transition-all disabled:opacity-55"
+          >
+            {aiRendering ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Sparkles className="w-3 h-3" />
+            )}
+            {aiRendering ? 'Rendering...' : aiRenderActive ? 'Re-render AI Studio' : 'AI Studio'}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyStudioLook(STUDIO_LOOK_PRESETS[0], true)}
+            title="Apply Local Kia Lallier Showroom + Ground Shadow in 1 click"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-accent-soft text-accent border border-accent/25 hover:bg-accent hover:text-white transition-colors"
+          >
+            1-Click Local
+          </button>
+        </div>
       ) : null}
     </div>
   );

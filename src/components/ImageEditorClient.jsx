@@ -35,6 +35,8 @@ import {
   Layers,
   ChevronDown,
   X,
+  Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import { getBuiltinBackgroundById } from '@/lib/backgrounds';
 import {
@@ -205,6 +207,10 @@ export default function ImageEditorClient({
   const [copyingImage, setCopyingImage] = useState(false);
   const [copiedRecently, setCopiedRecently] = useState(false);
   const [aiWarning, setAiWarning] = useState('');
+  const [aiRendering, setAiRendering] = useState(false);
+  const [aiRenderUrl, setAiRenderUrl] = useState('');
+  const [removeRoofExtras, setRemoveRoofExtras] = useState(true);
+  const aiRenderBgSigRef = useRef('');
 
   // Pointer & Multi-Touch (Pinch Zoom + 2-Finger Pan) refs
   const interactionRef = useRef(null);
@@ -401,6 +407,19 @@ export default function ImageEditorClient({
     project?.id && activeGlassMaskKey
       ? `/api/projects/${project.id}/asset?kind=glassmask&v=${encodeURIComponent(activeGlassMaskKey)}`
       : '';
+  const canvasAiRenderUrl =
+    project?.id && aiRenderUrl
+      ? `/api/projects/${project.id}/asset?kind=final&v=${encodeURIComponent(aiRenderUrl)}`
+      : '';
+  const isAiRenderShowing = Boolean(canvasAiRenderUrl) && activeTool !== 'brush';
+
+  // Auto-exit AI render view when user picks a different background so live preview stays accurate
+  useEffect(() => {
+    const sig = `${bgType}|${bgId}|${bgColor}|${customBgUrl}`;
+    if (aiRenderUrl && aiRenderBgSigRef.current && aiRenderBgSigRef.current !== sig) {
+      setAiRenderUrl('');
+    }
+  }, [bgType, bgId, bgColor, customBgUrl, aiRenderUrl]);
 
   const effectiveBranding = {
     ...branding,
@@ -429,6 +448,69 @@ export default function ImageEditorClient({
     material.glassEnabled !== false &&
     Boolean(liveGlassMaskPreview || canvasGlassMaskUrl) &&
     !(activeTool === 'brush' && maskTarget === 'cutout');
+
+  const handleAiStudioRender = async () => {
+    if (!project?.id || !hasImage || aiRendering) {
+      if (!hasImage) toast({ title: 'Upload a vehicle photo first', variant: 'error' });
+      return;
+    }
+    if (activeTool === 'brush' && brushDirty) {
+      await brushRef.current?.save();
+    }
+
+    const targetBgType = bgType === 'transparent' ? 'preset' : bgType;
+    const targetBgId =
+      targetBgType === 'preset' ? bgId || 'kia-lallier-vimont' : targetBgType === 'solid' ? bgId : '';
+    if (bgType === 'transparent') {
+      aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
+      setBgType(targetBgType);
+      setBgId(targetBgId);
+    }
+
+    const glassStyle =
+      Number(material.frontGlassTint ?? 42) <= 32
+        ? 'clear'
+        : Number(material.rearGlassTint ?? 58) >= 70
+          ? 'privacy'
+          : 'factory';
+
+    setAiRendering(true);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/ai-studio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          backgroundType: targetBgType,
+          backgroundId: targetBgId,
+          bgColor,
+          customBackgroundUrl: customBgUrl,
+          removeRoofExtras,
+          floorReflection: Number(realism.reflectionIntensity || 0) > 15,
+          glassStyle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.finalUrl) {
+        throw new Error(data.error || 'AI Studio render failed.');
+      }
+
+      aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
+      setAiRenderUrl(data.finalUrl);
+      setProject((prev) => (prev ? { ...prev, finalUrl: data.finalUrl } : prev));
+      if (activeTool === 'brush') setActiveTool('move');
+      setSaveState('saved');
+      toast({
+        title: 'AI Studio render ready',
+        description: `Clean see-through windows & studio shadows rendered in ${(
+          (data.processingMs || 0) / 1000
+        ).toFixed(1)}s`,
+      });
+    } catch (err) {
+      toast({ title: 'AI Studio failed', description: err.message, variant: 'error' });
+    } finally {
+      setAiRendering(false);
+    }
+  };
 
   const handleDetectGlass = async (silent = false) => {
     if (!project?.id || !project?.originalUrl || !project?.cutoutUrl || detectingGlass) return;
@@ -665,6 +747,8 @@ export default function ImageEditorClient({
       setVehicleType(data.project.vehicleType);
       setBgType('transparent');
       setBgId('');
+      setAiRenderUrl('');
+      aiRenderBgSigRef.current = '';
       setTransform({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
       setRealism({ ...DEFAULT_REALISM, ...(data.project?.realism || {}) });
       setMaterial({ ...DEFAULT_MATERIAL, ...(data.project?.material || {}) });
@@ -856,6 +940,7 @@ export default function ImageEditorClient({
           outputHeight,
           qualityPct,
           saveFinal: true,
+          useAiRender: isAiRenderShowing,
         }),
       });
       if (!res.ok) {
@@ -914,6 +999,7 @@ export default function ImageEditorClient({
           realism: effectiveRealism,
           material,
           branding: effectiveBranding,
+          useAiRender: isAiRenderShowing,
         }),
       });
       if (!res.ok) throw new Error('Could not render image for clipboard.');
@@ -1231,6 +1317,12 @@ export default function ImageEditorClient({
     onRedetectGlass: () => handleDetectGlass(false),
     onSwitchToGlassBrush: () => selectTool('brush'),
     onSwitchToCutoutTouchUp: () => selectTool('erase'),
+    aiRendering,
+    aiRenderActive: isAiRenderShowing,
+    onAiStudioRender: handleAiStudioRender,
+    onExitAiRender: () => setAiRenderUrl(''),
+    removeRoofExtras,
+    setRemoveRoofExtras,
     maskTarget,
     setMaskTarget,
     drawTool,
@@ -1677,6 +1769,10 @@ export default function ImageEditorClient({
         material={material}
         setMaterial={setMaterial}
         onSwitchTool={(id) => selectTool(id)}
+        aiRendering={aiRendering}
+        aiRenderActive={isAiRenderShowing}
+        onAiStudioRender={handleAiStudioRender}
+        onExitAiRender={() => setAiRenderUrl('')}
         maskTarget={maskTarget}
         setMaskTarget={(t) => switchMaskTargetSafe(t)}
         drawTool={drawTool}
@@ -2105,7 +2201,7 @@ export default function ImageEditorClient({
                     ) : null}
 
                     {/* SELECTION HANDLES: 4 Corner Resize + Top-Center Rotate Handle */}
-                    {showHandles ? (
+                    {showHandles && !isAiRenderShowing ? (
                       <>
                         {/* Top-Center Rotation Handle */}
                         <div className="absolute left-1/2 -top-7 -translate-x-1/2 flex flex-col items-center pointer-events-none z-30">
@@ -2144,6 +2240,17 @@ export default function ImageEditorClient({
                     ) : null}
                   </div>
                 </div>
+
+                {/* GEMINI AI STUDIO PHOTOREALISTIC RENDER OVERLAY */}
+                {isAiRenderShowing ? (
+                  <img
+                    src={canvasAiRenderUrl}
+                    alt={`${projectName} AI Studio render`}
+                    draggable={false}
+                    data-testid="editor-ai-render-img"
+                    className="absolute inset-0 w-full h-full object-contain bg-white z-[15] pointer-events-none"
+                  />
+                ) : null}
 
                 {/* LAYER 1: BRANDING OVERLAY */}
                 {!compareMode && effectiveBranding.enabled ? (
@@ -2270,19 +2377,27 @@ export default function ImageEditorClient({
                   </>
                 ) : null}
 
-                {/* Processing Overlay */}
-                {processing ? (
-                  <div className="absolute inset-0 bg-white/90 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-3 px-6">
-                    <Loader2 className="w-7 h-7 text-accent animate-spin" />
-                    <p className="text-xs font-semibold text-text-primary text-center">
-                      {progressInfo.detail || 'Processing vehicle...'}
+                {/* Processing / AI Studio Rendering Overlay */}
+                {processing || aiRendering ? (
+                  <div className="absolute inset-0 bg-[#0B0D12]/80 backdrop-blur-sm z-40 flex flex-col items-center justify-center gap-3 px-6 text-white">
+                    <Loader2 className="w-7 h-7 text-sky-400 animate-spin" />
+                    <p className="text-xs sm:text-sm font-semibold text-center">
+                      {aiRendering
+                        ? 'AI Studio rendering photorealistic glass, reflections & shadows (~16s)...'
+                        : progressInfo.detail || 'Processing vehicle...'}
                     </p>
-                    <div className="w-52 h-2 rounded-full bg-gray-200 overflow-hidden">
-                      <div
-                        className="h-full bg-accent transition-all duration-300"
-                        style={{ width: `${Math.max(6, Math.min(100, progressInfo.percent || 10))}%` }}
-                      />
-                    </div>
+                    {!aiRendering ? (
+                      <div className="w-52 h-2 rounded-full bg-white/20 overflow-hidden">
+                        <div
+                          className="h-full bg-sky-400 transition-all duration-300"
+                          style={{ width: `${Math.max(6, Math.min(100, progressInfo.percent || 10))}%` }}
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-white/70 font-mono">
+                        Powered by Gemini Image Studio
+                      </span>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -2293,7 +2408,7 @@ export default function ImageEditorClient({
           {hasImage && activeTool === 'brush' ? (
             <div
               data-testid="floating-touchup-dock"
-              className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-2 rounded-2xl bg-[#0B0D12]/92 text-white shadow-2xl border border-white/15 backdrop-blur-md"
+              className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-2 rounded-2xl bg-[#0B0D12]/95 text-white shadow-2xl border border-white/15 backdrop-blur-md"
             >
               {maskTarget === 'cutout' ? (
                 <>
@@ -2459,6 +2574,39 @@ export default function ImageEditorClient({
               >
                 {brushSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                 Done
+              </button>
+            </div>
+          ) : hasImage && isAiRenderShowing ? (
+            <div
+              data-testid="ai-render-active-bar"
+              className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0B0D12]/95 text-white shadow-xl border border-white/15 backdrop-blur-md text-xs"
+            >
+              <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
+                <Sparkles className="w-3.5 h-3.5" /> AI Studio Active
+              </span>
+              <div className="h-4 w-px bg-white/20" />
+              <button
+                type="button"
+                disabled={aiRendering}
+                onClick={handleAiStudioRender}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3 h-3 ${aiRendering ? 'animate-spin' : ''}`} /> Re-render
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiRenderUrl('')}
+                data-testid="exit-ai-render-btn"
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium"
+              >
+                Edit Layers
+              </button>
+              <button
+                type="button"
+                onClick={() => setDownloadOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-semibold"
+              >
+                <Download className="w-3 h-3" /> Download
               </button>
             </div>
           ) : hasImage ? (

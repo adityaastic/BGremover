@@ -117,6 +117,13 @@ export default function EditorPropertiesPanel({
   onRedetectGlass,
   onSwitchToGlassBrush,
   onSwitchToCutoutTouchUp,
+  // Gemini AI Studio
+  aiRendering = false,
+  aiRenderActive = false,
+  onAiStudioRender,
+  onExitAiRender,
+  removeRoofExtras = true,
+  setRemoveRoofExtras,
   // Brush / Free Cut
   maskTarget,
   setMaskTarget,
@@ -206,6 +213,56 @@ export default function EditorPropertiesPanel({
             {processing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
             {processing ? 'Processing...' : hasImage ? 'Replace Vehicle Photo' : 'Upload Vehicle Photo'}
           </button>
+
+          {hasImage ? (
+            <div className="p-2.5 rounded-xl bg-gradient-to-br from-sky-50 via-indigo-50/70 to-white border border-sky-200/90 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> AI Studio Render
+                </span>
+                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-600/10 text-sky-700 font-semibold">
+                  GEMINI
+                </span>
+              </div>
+              <p className="text-[10px] leading-snug text-slate-600">
+                Clean see-through windows, studio reflections &amp; realistic ground shadows in 1 click.
+              </p>
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={removeRoofExtras}
+                  onChange={(e) => setRemoveRoofExtras?.(e.target.checked)}
+                  className="accent-sky-600 w-3 h-3"
+                />
+                Auto-remove roof cones / lot tags
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={aiRendering}
+                  onClick={onAiStudioRender}
+                  data-testid="panel-ai-studio-btn"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-[11px] font-semibold shadow-sm disabled:opacity-55"
+                >
+                  {aiRendering ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  {aiRendering ? 'Rendering (~16s)...' : aiRenderActive ? 'Re-render AI Studio' : 'Generate AI Studio'}
+                </button>
+                {aiRenderActive ? (
+                  <button
+                    type="button"
+                    onClick={onExitAiRender}
+                    className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-[10px] font-medium text-text-secondary hover:text-text-primary"
+                  >
+                    Layers
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {hasImage ? (
             <button
@@ -375,6 +432,19 @@ export default function EditorPropertiesPanel({
               Custom
             </button>
           </div>
+
+          {hasImage ? (
+            <button
+              type="button"
+              disabled={aiRendering}
+              onClick={onAiStudioRender}
+              data-testid="bg-panel-ai-studio-btn"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-55"
+            >
+              {aiRendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {aiRendering ? 'Rendering with AI Studio...' : 'Render Selected Backdrop with AI Studio'}
+            </button>
+          ) : null}
 
           {/* Transparent + Solid Swatches (always handy on mobile too) */}
           <div className="flex flex-wrap items-center gap-1.5">

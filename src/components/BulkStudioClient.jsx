@@ -27,6 +27,7 @@ import {
   Square,
   RefreshCw,
   X,
+  Sparkles,
 } from 'lucide-react';
 import {
   BUILTIN_BACKGROUNDS,
@@ -55,6 +56,8 @@ export default function BulkStudioClient({ initialUser }) {
   const pausedRef = useRef(false);
 
   const [usage, setUsage] = useState(initialUser.usage);
+  const [engineMode, setEngineMode] = useState('gemini'); // 'gemini' | 'local'
+  const [removeRoofExtras, setRemoveRoofExtras] = useState(true);
   const [vehicleType, setVehicleType] = useState('car');
   const [bgType, setBgType] = useState('preset');
   const [bgId, setBgId] = useState('kia-lallier-vimont');
@@ -318,6 +321,8 @@ export default function BulkStudioClient({ initialUser }) {
         fd.append('outputWidth', String(outputWidth));
         fd.append('outputHeight', String(outputHeight));
         fd.append('qualityPct', String(qualityPct));
+        fd.append('engineMode', bgType === 'transparent' ? 'local' : engineMode);
+        fd.append('removeRoofExtras', String(removeRoofExtras));
         fd.append('batchId', batchId);
         fd.append('jobId', jobId);
 
@@ -472,6 +477,71 @@ export default function BulkStudioClient({ initialUser }) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* LEFT: Common Studio Template */}
           <aside className="lg:col-span-4 space-y-4">
+            {/* 0. Processing Engine */}
+            <div className="studio-panel p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display font-semibold text-sm text-text-primary inline-flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-sky-600" /> Studio Engine
+                </h2>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">
+                  {engineMode === 'gemini' && bgType !== 'transparent' ? 'GEMINI AI' : 'LOCAL CUTOUT'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={running}
+                  data-testid="bulk-engine-gemini"
+                  onClick={() => setEngineMode('gemini')}
+                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                    engineMode === 'gemini'
+                      ? 'bg-gradient-to-br from-sky-600 to-indigo-600 text-white border-sky-600 shadow-sm'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <p className="text-xs font-semibold inline-flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" /> AI Studio
+                  </p>
+                  <p className={`text-[10px] mt-0.5 ${engineMode === 'gemini' ? 'text-sky-100' : 'text-text-muted'}`}>
+                    Best glass, shadows &amp; roof cleanup
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  disabled={running}
+                  data-testid="bulk-engine-local"
+                  onClick={() => setEngineMode('local')}
+                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                    engineMode === 'local'
+                      ? 'bg-[#0B0D12] text-white border-[#0B0D12] shadow-sm'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <p className="text-xs font-semibold">Local Fast</p>
+                  <p className={`text-[10px] mt-0.5 ${engineMode === 'local' ? 'text-gray-300' : 'text-text-muted'}`}>
+                    Free local cutout &amp; transparent PNG
+                  </p>
+                </button>
+              </div>
+              {engineMode === 'gemini' ? (
+                <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={running}
+                    checked={removeRoofExtras}
+                    onChange={(e) => setRemoveRoofExtras(e.target.checked)}
+                    className="accent-sky-600 w-3.5 h-3.5"
+                  />
+                  Auto-remove roof cones, magnets &amp; lot tags
+                </label>
+              ) : null}
+              {engineMode === 'gemini' && bgType === 'transparent' ? (
+                <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  Transparent PNG automatically uses Local Fast mode. Pick a showroom or solid backdrop for Gemini AI Studio.
+                </p>
+              ) : null}
+            </div>
+
             {/* 1. Background */}
             <div className="studio-panel p-5 space-y-3.5">
               <div className="flex items-center justify-between">

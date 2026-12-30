@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import fs from 'fs/promises';
+import path from 'path';
+import sharp from 'sharp';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import { Project } from '@/models';
@@ -88,6 +91,7 @@ const exportSchema = z.object({
   outputHeight: z.coerce.number().min(0).max(4096).optional().default(0),
   qualityPct: z.coerce.number().min(50).max(100).optional().default(92),
   saveFinal: z.boolean().optional().default(true),
+  useAiRender: z.boolean().optional().default(false),
 });
 
 export async function POST(request, context) {
@@ -166,25 +170,81 @@ export async function POST(request, context) {
       : savedMaterial;
     const branding = opts.branding ?? project.branding ?? auth.user.branding ?? null;
 
-    const rendered = await compositeVehicleImage({
-      cutoutUrl: project.cutoutUrl,
-      backgroundType: bgType,
-      backgroundId: bgId,
-      bgColor,
-      bgTransform,
-      customBackgroundUrl: customBg,
-      transform,
-      realism,
-      material,
-      branding,
-      quality: opts.quality,
-      format: bgType === 'transparent' ? (opts.format === 'webp' ? 'webp' : 'png') : opts.format,
-      outputWidth: opts.outputWidth,
-      outputHeight: opts.outputHeight,
-      qualityPct: opts.qualityPct,
-    });
+    let rendered;
+    if (opts.useAiRender && project.finalUrl) {
+      // Export the active Gemini AI Studio render directly in the requested format/size/quality
+      let rawAiBuf = null;
+      if (project.finalUrl.startsWith('/api/uploads/')) {
+        const cleanRel = decodeURIComponent(project.finalUrl.replace(/^\/api\/uploads\//, '').split('?')[0]);
+        const uploadRoot = path.resolve(process.cwd(), process.env.LOCAL_UPLOAD_DIR || 'uploads');
+        const fp = path.resolve(uploadRoot, cleanRel);
+        if (fp.startsWith(uploadRoot + path.sep)) rawAiBuf = await fs.readFile(fp).catch(() => null);
+      } else if (/^https?:\/\//i.test(project.finalUrl)) {
+        const r = await fetch(project.finalUrl);
+        if (r.ok) rawAiBuf = Buffer.from(await r.arrayBuffer());
+      }
 
-    if (opts.saveFinal) {
+      if (rawAiBuf) {
+        let pipe = sharp(rawAiBuf).rotate();
+        if (opts.outputWidth > 0 && opts.outputHeight > 0) {
+          pipe = pipe.resize(opts.outputWidth, opts.outputHeight, { fit: 'cover' });
+        }
+        const fmt = opts.format === 'png' ? 'png' : opts.format === 'webp' ? 'webp' : 'jpeg';
+        const q = Math.max(50, Math.min(100, opts.qualityPct || 92));
+        let buf;
+        if (fmt === 'png') {
+          buf = await pipe.png({ compressionLevel: 7 }).toBuffer();
+        } else if (fmt === 'webp') {
+          buf = await pipe.webp({ quality: q }).toBuffer();
+        } else {
+          buf = await pipe.jpeg({ quality: q, mozjpeg: true }).toBuffer();
+        }
+        // Enforce 500 KB cap for free-tier 500kb exports
+        if (opts.quality === '500kb' && buf.length > 500 * 1024) {
+          for (const tryQ of [82, 72, 62, 52]) {
+            buf = await sharp(rawAiBuf)
+              .rotate()
+              .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: tryQ, mozjpeg: true })
+              .toBuffer();
+            if (buf.length <= 500 * 1024) break;
+          }
+          const m = await sharp(buf).metadata();
+          rendered = { buffer: buf, width: m.width || 1280, height: m.height || 720, mimeType: 'image/jpeg', ext: 'jpg' };
+        } else {
+          const m = await sharp(buf).metadata();
+          rendered = {
+            buffer: buf,
+            width: m.width || 1408,
+            height: m.height || 768,
+            mimeType: fmt === 'png' ? 'image/png' : fmt === 'webp' ? 'image/webp' : 'image/jpeg',
+            ext: fmt === 'png' ? 'png' : fmt === 'webp' ? 'webp' : 'jpg',
+          };
+        }
+      }
+    }
+
+    if (!rendered) {
+      rendered = await compositeVehicleImage({
+        cutoutUrl: project.cutoutUrl,
+        backgroundType: bgType,
+        backgroundId: bgId,
+        bgColor,
+        bgTransform,
+        customBackgroundUrl: customBg,
+        transform,
+        realism,
+        material,
+        branding,
+        quality: opts.quality,
+        format: bgType === 'transparent' ? (opts.format === 'webp' ? 'webp' : 'png') : opts.format,
+        outputWidth: opts.outputWidth,
+        outputHeight: opts.outputHeight,
+        qualityPct: opts.qualityPct,
+      });
+    }
+
+    if (opts.saveFinal && !(opts.useAiRender && project.finalUrl)) {
       project.backgroundType = bgType;
       project.backgroundId = bgId;
       project.bgColor = bgColor;
