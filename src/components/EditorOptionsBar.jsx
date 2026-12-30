@@ -187,6 +187,25 @@ export default function EditorOptionsBar({
           <div className="h-4 w-px bg-gray-200" />
           <button
             type="button"
+            disabled={!hasImage}
+            onClick={() => onSwitchTool?.('erase')}
+            data-testid="quick-erase-extra-btn"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white text-[11px] font-semibold transition-colors disabled:opacity-40"
+          >
+            <Eraser className="w-3.5 h-3.5" /> Erase Extra
+          </button>
+          <button
+            type="button"
+            disabled={!hasImage}
+            onClick={() => onSwitchTool?.('brush')}
+            data-testid="quick-cut-window-btn"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-600 hover:text-white text-[11px] font-semibold transition-colors disabled:opacity-40"
+          >
+            <Scissors className="w-3.5 h-3.5" /> Cut Window
+          </button>
+          <div className="h-4 w-px bg-gray-200" />
+          <button
+            type="button"
             onClick={() => setShowGrid((v) => !v)}
             title="Toggle alignment grid"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] ${
@@ -618,13 +637,13 @@ export default function EditorOptionsBar({
             </button>
             <button
               type="button"
-              disabled={brushSaving || !brushDirty}
+              disabled={brushSaving}
               onClick={onBrushSave}
               data-testid="mask-save-btn"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B0D12] text-white text-[11px] font-semibold hover:bg-accent disabled:opacity-40"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-40"
             >
               {brushSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-              Apply Mask
+              Done &amp; Save
             </button>
           </div>
         </div>

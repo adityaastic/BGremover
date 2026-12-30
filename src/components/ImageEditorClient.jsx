@@ -20,6 +20,9 @@ import {
   Droplets,
   Brush,
   Scissors,
+  Eraser,
+  PenTool,
+  Trash2,
   BadgeCheck,
   Hand,
   Eye,
@@ -57,12 +60,13 @@ const PLACEMENT_STORAGE_KEY = 'tsw_custom_placements_v1';
 
 const TOOLS = [
   { id: 'move', label: 'Move', shortcut: 'V', icon: Move, layer: 'car' },
-  { id: 'background', label: 'Background', shortcut: 'B', icon: ImageIcon, layer: 'background' },
-  { id: 'shadow', label: 'Shadow', shortcut: 'S', icon: Sun, layer: 'shadow' },
-  { id: 'glass', label: 'Glass', shortcut: 'G', icon: Droplets, layer: 'car' },
+  { id: 'background', label: 'Backdrop', shortcut: 'B', icon: ImageIcon, layer: 'background' },
+  { id: 'erase', label: 'Erase', shortcut: 'E', icon: Eraser, layer: 'car' },
+  { id: 'glass', label: 'Windows', shortcut: 'G', icon: Droplets, layer: 'car' },
   { id: 'brush', label: 'Free Cut', shortcut: 'M', icon: Scissors, layer: 'car' },
-  { id: 'brand', label: 'Brand', shortcut: 'T', icon: BadgeCheck, layer: 'branding' },
-  { id: 'hand', label: 'Hand', shortcut: 'H', icon: Hand, layer: null },
+  { id: 'shadow', label: 'Shadow', shortcut: 'S', icon: Sun, layer: 'shadow' },
+  { id: 'brand', label: 'Logo', shortcut: 'T', icon: BadgeCheck, layer: 'branding' },
+  { id: 'hand', label: 'Pan', shortcut: 'H', icon: Hand, layer: null },
 ];
 
 export default function ImageEditorClient({
@@ -471,13 +475,40 @@ export default function ImageEditorClient({
   const isFreeLockedHd =
     !isUnlimited && (project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0);
 
-  // Tool & Layer coupling
-  const selectTool = (toolId, openMobileSheet = false) => {
-    setActiveTool(toolId);
-    const t = TOOLS.find((x) => x.id === toolId);
-    if (t?.layer) setSelectedLayer(t.layer);
-    if (toolId === 'move') setCarSelected(true);
-    if (toolId === 'brush') setCompareMode(false);
+  // Tool & Layer coupling — AUTO-SAVES any unsaved Erase / Free Cut strokes when switching tools so work is NEVER lost!
+  const switchMaskTargetSafe = async (nextTarget, nextDrawTool = null, nextBrushMode = null) => {
+    if (activeTool === 'brush' && brushDirty && nextTarget !== maskTarget) {
+      await brushRef.current?.save();
+    }
+    setMaskTarget(nextTarget);
+    if (nextDrawTool) setDrawTool(nextDrawTool);
+    setBrushMode(nextBrushMode || (nextTarget === 'cutout' ? 'erase' : 'front'));
+  };
+
+  const selectTool = async (toolId, openMobileSheet = false) => {
+    // Auto-save pending Erase / Free Cut edits before switching away from canvas mask editing
+    if (activeTool === 'brush' && brushDirty && toolId !== 'brush' && toolId !== 'erase') {
+      await brushRef.current?.save();
+    }
+
+    if (toolId === 'erase') {
+      await switchMaskTargetSafe('cutout', 'brush', 'erase');
+      setActiveTool('brush');
+      setSelectedLayer('car');
+      setCompareMode(false);
+    } else if (toolId === 'brush') {
+      await switchMaskTargetSafe('glass', 'lasso', 'front');
+      setActiveTool('brush');
+      setSelectedLayer('car');
+      setCompareMode(false);
+    } else {
+      setLiveGlassMaskPreview('');
+      setActiveTool(toolId);
+      const t = TOOLS.find((x) => x.id === toolId);
+      if (t?.layer) setSelectedLayer(t.layer);
+      if (toolId === 'move') setCarSelected(true);
+    }
+
     if (openMobileSheet) {
       setMobileSheetView('tool');
       setMobileSheetOpen(true);
@@ -528,6 +559,7 @@ export default function ImageEditorClient({
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (key === 'v') selectTool('move');
         else if (key === 'b') selectTool('background');
+        else if (key === 'e' && hasImage) selectTool('erase');
         else if (key === 's') selectTool('shadow');
         else if (key === 'g') selectTool('glass');
         else if (key === 'm' && hasImage) selectTool('brush');
@@ -1197,18 +1229,8 @@ export default function ImageEditorClient({
     activeGlassMaskKey,
     detectingGlass,
     onRedetectGlass: () => handleDetectGlass(false),
-    onSwitchToGlassBrush: () => {
-      setMaskTarget('glass');
-      setDrawTool('lasso');
-      setBrushMode('front');
-      selectTool('brush');
-    },
-    onSwitchToCutoutTouchUp: () => {
-      setMaskTarget('cutout');
-      setDrawTool('brush');
-      setBrushMode('erase');
-      selectTool('brush');
-    },
+    onSwitchToGlassBrush: () => selectTool('brush'),
+    onSwitchToCutoutTouchUp: () => selectTool('erase'),
     maskTarget,
     setMaskTarget,
     drawTool,
@@ -1656,7 +1678,7 @@ export default function ImageEditorClient({
         setMaterial={setMaterial}
         onSwitchTool={(id) => selectTool(id)}
         maskTarget={maskTarget}
-        setMaskTarget={setMaskTarget}
+        setMaskTarget={(t) => switchMaskTargetSafe(t)}
         drawTool={drawTool}
         setDrawTool={setDrawTool}
         brushMode={brushMode}
@@ -1676,7 +1698,11 @@ export default function ImageEditorClient({
         onBrushRedo={() => brushRef.current?.redo()}
         onBrushReset={() => brushRef.current?.reset()}
         onBrushClearAll={() => brushRef.current?.clearAll()}
-        onBrushSave={() => brushRef.current?.save()}
+        onBrushSave={async () => {
+          if (brushDirty) await brushRef.current?.save();
+          setLiveGlassMaskPreview('');
+          setActiveTool('move');
+        }}
         branding={branding}
         setBranding={setBranding}
         onTriggerLogoUpload={() => logoInputRef.current?.click()}
@@ -1700,16 +1726,21 @@ export default function ImageEditorClient({
 
       {/* 3. MAIN WORKSPACE AREA: Left Tool Strip | Center Neutral Grey Canvas | Right Properties + Layers */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* LEFT NARROW ICON TOOL BAR (Desktop) */}
+        {/* LEFT LABELED TOOL RAIL (Desktop — clear 1-word names so every tool is obvious!) */}
         <aside
           data-testid="editor-left-toolbar"
-          className="hidden lg:flex w-14 shrink-0 bg-white border-r border-gray-200 py-2 flex-col items-center justify-between z-20"
+          className="hidden lg:flex w-[72px] shrink-0 bg-white border-r border-gray-200 py-2 flex-col items-center justify-between z-20"
         >
           <div className="flex flex-col items-center gap-1 w-full px-1.5">
             {TOOLS.map((tool) => {
               const Icon = tool.icon;
-              const isActive = activeTool === tool.id;
-              const disabled = tool.id === 'brush' && !hasImage;
+              const isActive =
+                tool.id === 'erase'
+                  ? activeTool === 'brush' && maskTarget === 'cutout'
+                  : tool.id === 'brush'
+                    ? activeTool === 'brush' && maskTarget === 'glass'
+                    : activeTool === tool.id;
+              const disabled = (tool.id === 'brush' || tool.id === 'erase') && !hasImage;
               return (
                 <button
                   key={tool.id}
@@ -1718,15 +1749,19 @@ export default function ImageEditorClient({
                   data-testid={`tool-${tool.id}`}
                   title={`${tool.label} (${tool.shortcut})`}
                   onClick={() => selectTool(tool.id)}
-                  className={`relative group w-10 h-10 rounded-xl flex flex-col items-center justify-center transition-colors disabled:opacity-35 ${
+                  className={`relative group w-full py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-35 ${
                     isActive
-                      ? 'bg-[#0B0D12] text-white shadow-sm'
+                      ? tool.id === 'erase'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : tool.id === 'brush'
+                          ? 'bg-sky-600 text-white shadow-sm'
+                          : 'bg-[#0B0D12] text-white shadow-sm'
                       : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
-                  <span className="text-[8px] font-mono leading-none mt-0.5 opacity-75">
-                    {tool.shortcut}
+                  <span className="text-[10px] font-semibold leading-tight tracking-tight">
+                    {tool.label}
                   </span>
                 </button>
               );
@@ -2035,10 +2070,7 @@ export default function ImageEditorClient({
                           onDirtyChange={setBrushDirty}
                           onSavingChange={setBrushSaving}
                           onLiveMaskPreview={(dataUrl) => setLiveGlassMaskPreview(dataUrl)}
-                          onSwitchTarget={(nextTarget) => {
-                            setMaskTarget(nextTarget);
-                            setBrushMode(nextTarget === 'cutout' ? 'erase' : 'front');
-                          }}
+                          onSwitchTarget={(nextTarget) => switchMaskTargetSafe(nextTarget)}
                           onCutoutSaved={(newCutoutUrl) => {
                             setProject((prev) => (prev ? { ...prev, cutoutUrl: newCutoutUrl } : prev));
                             setAiWarning('');
@@ -2257,8 +2289,179 @@ export default function ImageEditorClient({
             </div>
           )}
 
-          {/* Subtle floating status chip bottom-center on desktop */}
-          {hasImage ? (
+          {/* Easy Floating Action Dock right below canvas when Erasing / Free-Cutting — zero hunting! */}
+          {hasImage && activeTool === 'brush' ? (
+            <div
+              data-testid="floating-touchup-dock"
+              className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-2 rounded-2xl bg-[#0B0D12]/92 text-white shadow-2xl border border-white/15 backdrop-blur-md"
+            >
+              {maskTarget === 'cutout' ? (
+                <>
+                  <div className="inline-flex rounded-xl bg-white/10 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setBrushMode('erase')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        brushMode === 'erase' ? 'bg-red-500 text-white' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Eraser className="w-3.5 h-3.5" /> Remove
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBrushMode('restore')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        brushMode === 'restore' ? 'bg-emerald-500 text-white' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Brush className="w-3.5 h-3.5" /> Restore
+                    </button>
+                  </div>
+                  <div className="h-5 w-px bg-white/15" />
+                  <div className="inline-flex rounded-xl bg-white/10 p-0.5">
+                    {[
+                      { id: 'brush', label: 'Brush', icon: Brush },
+                      { id: 'lasso', label: 'Lasso', icon: Scissors },
+                      { id: 'polygon', label: 'Point', icon: PenTool },
+                    ].map((dt) => {
+                      const DtIcon = dt.icon;
+                      return (
+                        <button
+                          key={dt.id}
+                          type="button"
+                          onClick={() => setDrawTool(dt.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium ${
+                            drawTool === dt.id ? 'bg-white text-[#0B0D12]' : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          <DtIcon className="w-3 h-3" /> {dt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {drawTool === 'brush' ? (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-white/80 pl-1">
+                      Size
+                      <input
+                        type="range"
+                        min={6}
+                        max={140}
+                        value={brushSize}
+                        onChange={(e) => setBrushSize(Number(e.target.value))}
+                        className="w-20 accent-emerald-400"
+                      />
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setBrushViewMode((v) => (v === 'ghost' ? 'overlay' : 'ghost'))}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium border ${
+                      brushViewMode === 'ghost'
+                        ? 'bg-sky-500 border-sky-400 text-white'
+                        : 'bg-white/10 border-white/15 text-white/80 hover:text-white'
+                    }`}
+                  >
+                    Ghost
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="inline-flex rounded-xl bg-white/10 p-0.5">
+                    {[
+                      { id: 'lasso', label: 'Free Cut', icon: Scissors },
+                      { id: 'polygon', label: 'Point', icon: PenTool },
+                      { id: 'brush', label: 'Brush', icon: Brush },
+                    ].map((dt) => {
+                      const DtIcon = dt.icon;
+                      return (
+                        <button
+                          key={dt.id}
+                          type="button"
+                          onClick={() => setDrawTool(dt.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                            drawTool === dt.id ? 'bg-sky-500 text-white' : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          <DtIcon className="w-3.5 h-3.5" /> {dt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="inline-flex rounded-xl bg-white/10 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setBrushMode('front')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
+                        brushMode === 'front' ? 'bg-sky-500 text-white' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      Front
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBrushMode('rear')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
+                        brushMode === 'rear' ? 'bg-fuchsia-500 text-white' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      Rear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBrushMode('erase')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
+                        brushMode === 'erase' ? 'bg-red-500 text-white' : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      Erase
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => brushRef.current?.clearAll()}
+                    title="Clear glass mask to Free Cut fresh"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] bg-white/10 hover:bg-red-500/80 text-white/85"
+                  >
+                    <Trash2 className="w-3 h-3" /> Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBrushViewMode((v) => (v === 'clean' ? 'overlay' : 'clean'))}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
+                      brushViewMode === 'clean' ? 'bg-emerald-500 text-white' : 'bg-white/10 text-white/80 hover:text-white'
+                    }`}
+                  >
+                    {brushViewMode === 'clean' ? 'Live BG' : 'Overlay'}
+                  </button>
+                </>
+              )}
+
+              <div className="h-5 w-px bg-white/15" />
+              <button
+                type="button"
+                disabled={!brushHistory?.canUndo}
+                onClick={() => brushRef.current?.undo()}
+                title="Undo"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={brushSaving}
+                onClick={async () => {
+                  if (brushDirty) await brushRef.current?.save();
+                  setLiveGlassMaskPreview('');
+                  setActiveTool('move');
+                }}
+                data-testid="floating-dock-done-btn"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+              >
+                {brushSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                Done
+              </button>
+            </div>
+          ) : hasImage ? (
             <div className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 items-center gap-2.5 px-3 py-1 rounded-full bg-white/90 backdrop-blur border border-black/10 text-[10px] font-mono text-text-muted shadow-sm pointer-events-none">
               <span className="inline-flex items-center gap-1 text-text-primary font-semibold">
                 <span
@@ -2339,8 +2542,14 @@ export default function ImageEditorClient({
         >
           {TOOLS.map((tool) => {
             const Icon = tool.icon;
-            const isActive = mobileSheetOpen && mobileSheetView === 'tool' && activeTool === tool.id;
-            const disabled = tool.id === 'brush' && !hasImage;
+            const matchesTool =
+              tool.id === 'erase'
+                ? activeTool === 'brush' && maskTarget === 'cutout'
+                : tool.id === 'brush'
+                  ? activeTool === 'brush' && maskTarget === 'glass'
+                  : activeTool === tool.id;
+            const isActive = mobileSheetOpen && mobileSheetView === 'tool' && matchesTool;
+            const disabled = (tool.id === 'brush' || tool.id === 'erase') && !hasImage;
             return (
               <button
                 key={tool.id}
@@ -2348,7 +2557,7 @@ export default function ImageEditorClient({
                 disabled={disabled}
                 data-testid={`mobile-tool-${tool.id}`}
                 onClick={() => {
-                  if (mobileSheetOpen && mobileSheetView === 'tool' && activeTool === tool.id) {
+                  if (mobileSheetOpen && mobileSheetView === 'tool' && matchesTool) {
                     setMobileSheetOpen(false);
                   } else {
                     selectTool(tool.id, true);
@@ -2357,7 +2566,7 @@ export default function ImageEditorClient({
                 className={`shrink-0 min-w-[56px] h-11 px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors disabled:opacity-35 ${
                   isActive
                     ? 'bg-[#0B0D12] text-white'
-                    : activeTool === tool.id
+                    : matchesTool
                       ? 'bg-sky-50 text-sky-700'
                       : 'text-text-secondary'
                 }`}
