@@ -128,6 +128,8 @@ export default function ImageEditorClient({
   const [dominantCarColor, setDominantCarColor] = useState('#334155');
   const [activeStudioLook, setActiveStudioLook] = useState('dealership-ground');
   const [glassCanvasReady, setGlassCanvasReady] = useState(false);
+  const [detectingGlass, setDetectingGlass] = useState(false);
+  const autoGlassTriedRef = useRef(new Set());
 
   // On-Canvas Mask Brush state
   const [maskTarget, setMaskTarget] = useState('glass'); // 'glass' | 'cutout'
@@ -421,6 +423,47 @@ export default function ImageEditorClient({
     Boolean(canvasGlassMaskUrl) &&
     !(activeTool === 'brush' && maskTarget === 'cutout');
 
+  const handleDetectGlass = async (silent = false) => {
+    if (!project?.id || !project?.originalUrl || !project?.cutoutUrl || detectingGlass) return;
+    setDetectingGlass(true);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/detect-glass`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.glassMaskUrl) {
+        if (!silent) toast({ title: 'Glass detection', description: data.error || 'Could not detect windows.', variant: 'error' });
+        return;
+      }
+      setMaterial((prev) => ({ ...prev, glassEnabled: true, glassMaskUrl: data.glassMaskUrl }));
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              material: { ...(prev.material || {}), glassEnabled: true, glassMaskUrl: data.glassMaskUrl },
+            }
+          : prev
+      );
+      if (!silent) {
+        toast({
+          title: 'AI glass mask ready',
+          description: 'New background now shows cleanly through windows.',
+        });
+      }
+    } catch (err) {
+      if (!silent) toast({ title: 'Glass detection failed', description: err.message, variant: 'error' });
+    } finally {
+      setDetectingGlass(false);
+    }
+  };
+
+  // Auto-generate missing AI glass mask for existing car projects (uploaded before glass segmentation was live)
+  useEffect(() => {
+    if (!project?.id || vehicleType !== 'car' || !hasImage || !project?.originalUrl) return;
+    if (activeGlassMaskKey || detectingGlass) return;
+    if (autoGlassTriedRef.current.has(project.id)) return;
+    autoGlassTriedRef.current.add(project.id);
+    handleDetectGlass(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id, vehicleType, hasImage, project?.originalUrl, activeGlassMaskKey]);
   const isUnlimited = Boolean(usage?.isUnlimited);
   const isFreeLockedHd =
     !isUnlimited && (project ? Boolean(project.isFreeQuota) : usage.remainingFreeImages > 0);
@@ -1149,6 +1192,8 @@ export default function ImageEditorClient({
     material,
     setMaterial,
     activeGlassMaskKey,
+    detectingGlass,
+    onRedetectGlass: () => handleDetectGlass(false),
     onSwitchToGlassBrush: () => {
       setMaskTarget('glass');
       setBrushMode('front');

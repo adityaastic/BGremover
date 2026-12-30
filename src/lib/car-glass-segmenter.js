@@ -52,22 +52,88 @@ const MITBERSH_NAMES = {
 
 let cachedSession = null;
 let cachedNames = MITBERSH_NAMES;
+let downloadPromise = null;
+
+const S3_MODEL_KEY = process.env.CAR_GLASS_MODEL_S3_KEY || 'models/car-glass-seg/mitbersh_parts.onnx';
+
+async function ensureGlassModelOnDisk() {
+  if (fs.existsSync(DEFAULT_ONNX_PATH)) return DEFAULT_ONNX_PATH;
+  if (fs.existsSync(FALLBACK_ONNX_PATH)) return FALLBACK_ONNX_PATH;
+
+  if (!downloadPromise) {
+    downloadPromise = (async () => {
+      await fs.promises.mkdir(CACHE_DIR, { recursive: true });
+      const tmpPath = `${DEFAULT_ONNX_PATH}.tmp_${Date.now()}`;
+
+      try {
+        // 1. Auto-download from configured S3 / Cloudflare R2 bucket (works automatically on deployed servers!)
+        if (process.env.S3_BUCKET && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY) {
+          const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
+          const client = new S3Client({
+            region: process.env.S3_REGION || 'auto',
+            endpoint: process.env.S3_ENDPOINT || undefined,
+            forcePathStyle: Boolean(process.env.S3_ENDPOINT),
+            credentials: {
+              accessKeyId: process.env.S3_ACCESS_KEY_ID,
+              secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+            },
+          });
+          const resp = await client.send(
+            new GetObjectCommand({
+              Bucket: process.env.S3_BUCKET,
+              Key: S3_MODEL_KEY,
+            })
+          );
+          const chunks = [];
+          for await (const chunk of resp.Body) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const buf = Buffer.concat(chunks);
+          if (buf.length > 1000000) {
+            await fs.promises.writeFile(tmpPath, buf);
+            await fs.promises.rename(tmpPath, DEFAULT_ONNX_PATH);
+            return DEFAULT_ONNX_PATH;
+          }
+        }
+
+        // 2. Optional direct HTTPS URL fallback (CAR_GLASS_MODEL_URL)
+        const directUrl =
+          process.env.CAR_GLASS_MODEL_URL ||
+          (process.env.S3_PUBLIC_BASE_URL
+            ? `${process.env.S3_PUBLIC_BASE_URL.replace(/\/$/, '')}/${S3_MODEL_KEY}`
+            : '');
+        if (directUrl && /^https?:\/\//i.test(directUrl)) {
+          const res = await fetch(directUrl);
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length > 1000000) {
+              await fs.promises.writeFile(tmpPath, buf);
+              await fs.promises.rename(tmpPath, DEFAULT_ONNX_PATH);
+              return DEFAULT_ONNX_PATH;
+            }
+          }
+        }
+      } catch (err) {
+        await fs.promises.unlink(tmpPath).catch(() => {});
+        throw err;
+      }
+
+      throw new Error(
+        `Car glass segmentation ONNX model not found locally or in S3 (${S3_MODEL_KEY}).`
+      );
+    })().finally(() => {
+      downloadPromise = null;
+    });
+  }
+
+  return downloadPromise;
+}
 
 async function getGlassSession() {
   if (cachedSession) return { session: cachedSession, names: cachedNames };
 
   const ort = require('onnxruntime-node');
-  const modelPath = fs.existsSync(DEFAULT_ONNX_PATH)
-    ? DEFAULT_ONNX_PATH
-    : fs.existsSync(FALLBACK_ONNX_PATH)
-      ? FALLBACK_ONNX_PATH
-      : null;
-
-  if (!modelPath) {
-    throw new Error(
-      `Car glass segmentation ONNX model not found in ${CACHE_DIR}. Run model setup first.`
-    );
-  }
+  const modelPath = await ensureGlassModelOnDisk();
 
   const namesFile = modelPath.replace(/\.onnx$/i, '_names.json');
   if (fs.existsSync(namesFile)) {
@@ -348,17 +414,16 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     }
   }
 
-  // Dilate side-mirror mask by 1 proto pixel (~4px in 640 space) so side mirrors NEVER bleed transparent
+  // Protect the exact side-mirror housing (no wide proto dilation so glass right behind the mirror shows the new BG!)
   const mirrorBin = new Uint8Array(mh * mw);
   for (let i = 0; i < mh * mw; i++) {
-    mirrorBin[i] = mirrorMask[i] >= 0.35 ? 255 : 0;
+    mirrorBin[i] = mirrorMask[i] >= 0.44 ? 255 : 0;
   }
-  const mirrorDilated = dilateBinary(mirrorBin, mw, mh, 1);
 
   // Clean front & rear glass channels at prototype resolution
   const protoRgb = Buffer.alloc(mh * mw * 3);
   for (let i = 0; i < mh * mw; i++) {
-    if (mirrorDilated[i] > 0) continue;
+    if (mirrorBin[i] > 0) continue;
 
     let f = frontMask[i];
     let r = rearMask[i];
