@@ -337,9 +337,9 @@ export async function segmentCarGlassMask(originalBuffer, cutoutBuffer = null) {
     // Require slightly higher confidence on angled edge windshields to reject thin A-pillar/spoiler false positives
     const minScore =
       cls === 'windshield' || cls === 'back-windshield'
-        ? 0.48
+        ? 0.44
         : isFrontGlass(cls) || isRearGlass(cls)
-          ? 0.34
+          ? 0.26
           : isMirror(cls)
             ? 0.28
             : 0.42;

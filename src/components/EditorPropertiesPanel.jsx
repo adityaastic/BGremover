@@ -35,9 +35,9 @@ import {
 } from '@/lib/studio-presets';
 
 const GLASS_PRESETS = [
-  { id: 'clear', label: 'Clear Glass', tag: 'Light', front: 22, rear: 55, desc: 'Subtle cool showroom tint' },
-  { id: 'factory', label: 'Factory Tint', tag: 'Target', front: 30, rear: 70, desc: 'Dealer standard front + dark rear' },
-  { id: 'privacy', label: 'Dark Privacy', tag: 'Limo', front: 46, rear: 86, desc: 'Deep charcoal rear privacy glass' },
+  { id: 'clear', label: 'Clear Glass', tag: 'Light', front: 16, rear: 40, desc: 'Brighter background through glass' },
+  { id: 'factory', label: 'Factory Tint', tag: 'Default', front: 24, rear: 54, desc: 'Natural front + subtle tinted rear' },
+  { id: 'privacy', label: 'Dark Privacy', tag: 'Limo', front: 38, rear: 74, desc: 'Deeper charcoal rear privacy glass' },
   { id: 'off', label: 'Original Glass', tag: 'Off', front: 0, rear: 0, desc: 'Disable see-through glass', off: true },
 ];
 
@@ -705,8 +705,8 @@ export default function EditorPropertiesPanel({
               const isSelected = gp.off
                 ? material.glassEnabled === false
                 : material.glassEnabled !== false &&
-                  Number(material.frontGlassTint ?? 30) === gp.front &&
-                  Number(material.rearGlassTint ?? 70) === gp.rear;
+                  Number(material.frontGlassTint ?? 24) === gp.front &&
+                  Number(material.rearGlassTint ?? 54) === gp.rear;
               return (
                 <button
                   key={gp.id}
@@ -750,13 +750,13 @@ export default function EditorPropertiesPanel({
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[11px] text-text-secondary">
                   <span className="font-semibold text-text-primary">Front Window Tint</span>
-                  <span className="font-mono text-text-primary">{material.frontGlassTint ?? 30}%</span>
+                  <span className="font-mono text-text-primary">{material.frontGlassTint ?? 24}%</span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={90}
-                  value={material.frontGlassTint ?? 30}
+                  value={material.frontGlassTint ?? 24}
                   data-testid="editor-front-glass-tint-slider"
                   onChange={(e) => setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))}
                   onMouseUp={() => pushHistory()}
@@ -766,13 +766,13 @@ export default function EditorPropertiesPanel({
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[11px] text-text-secondary">
                   <span className="font-semibold text-text-primary">Rear Privacy Tint</span>
-                  <span className="font-mono text-text-primary">{material.rearGlassTint ?? 70}%</span>
+                  <span className="font-mono text-text-primary">{material.rearGlassTint ?? 54}%</span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={94}
-                  value={material.rearGlassTint ?? 70}
+                  value={material.rearGlassTint ?? 54}
                   data-testid="editor-rear-glass-tint-slider"
                   onChange={(e) => setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))}
                   onMouseUp={() => pushHistory()}

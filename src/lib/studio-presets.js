@@ -215,8 +215,8 @@ export const DEFAULT_REALISM = {
 export const DEFAULT_MATERIAL = {
   mode: 'opaque', // 'opaque' | 'glass' | 'chrome'
   glassEnabled: true, // Automatic see-through car glass compositing (uses dedicated glassMaskUrl)
-  frontGlassTint: 30, // 0..90% cool automotive tint on windshield & front side windows
-  rearGlassTint: 70, // 0..94% darker privacy tint on rear side windows, quarter glass & rear window
+  frontGlassTint: 24, // 0..90% natural cool automotive tint on windshield & front side windows
+  rearGlassTint: 54, // 0..94% sleek factory privacy tint on rear side windows, quarter glass & rear window
   glassGlarePreserve: 45, // 0..100% crisp natural glass glare retention
   glassMaskUrl: '', // Separate non-destructive 2-zone glass mask PNG (R=front, G=rear)
   transparencyStrength: 35, // 0..85 (legacy Glass mode)

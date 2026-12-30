@@ -130,8 +130,8 @@ export function compositeSeeThroughGlassInPlace({
 }) {
   if (!carRgba || !glassMaskRgba || carW <= 0 || carH <= 0) return;
 
-  const frontTint = Math.max(0, Math.min(0.92, Number(options.frontTint ?? 30) / 100));
-  const rearTint = Math.max(0, Math.min(0.95, Number(options.rearTint ?? 70) / 100));
+  const frontTint = Math.max(0, Math.min(0.92, Number(options.frontTint ?? 24) / 100));
+  const rearTint = Math.max(0, Math.min(0.95, Number(options.rearTint ?? 54) / 100));
   const glareKeep = Math.max(0, Math.min(1, Number(options.glarePreserve ?? 45) / 100));
   const interiorMid = Math.max(0.06, Math.min(0.22, Number(options.interiorThreshold ?? 11.0) / 100));
 
@@ -287,7 +287,7 @@ export function compositeSeeThroughGlassInPlace({
     const bgRow = bgY * bgW;
     const glassRelY = (y - minGlassY) / glassSpanH;
     // Natural subtle top-of-glass shade band near roofline
-    const sunStripTint = glassRelY < 0.24 ? (1 - glassRelY / 0.24) * 0.075 : 0;
+    const sunStripTint = glassRelY < 0.22 ? (1 - glassRelY / 0.22) * 0.045 : 0;
 
     for (let x = 0; x < carW; x++) {
       const pIdx = carRow + x;
@@ -323,11 +323,11 @@ export function compositeSeeThroughGlassInPlace({
       const tintBaseB = frontBaseB * (1 - rearRatio) + rearBaseB * rearRatio;
 
       const trans = 1 - tint;
-      // Preserve true new-background color cleanly (gentle 8% optical desaturation through tinted glass)
+      // Preserve true new-background color cleanly (gentle 5% optical glass attenuation)
       const bgGray = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
-      const cleanBgR = bgR * 0.91 + bgGray * 0.09;
-      const cleanBgG = bgG * 0.92 + bgGray * 0.08;
-      const cleanBgB = bgB * 0.91 + bgGray * 0.09;
+      const cleanBgR = bgR * 0.95 + bgGray * 0.05;
+      const cleanBgG = bgG * 0.95 + bgGray * 0.05;
+      const cleanBgB = bgB * 0.95 + bgGray * 0.05;
 
       let glassR = cleanBgR * trans + tintBaseR * tint;
       let glassG = cleanBgG * trans + tintBaseG * tint;

@@ -1525,8 +1525,8 @@ export async function compositeVehicleImage({
       pasteLeft: left,
       pasteTop: top,
       options: {
-        frontTint: material?.frontGlassTint ?? 30,
-        rearTint: material?.rearGlassTint ?? 70,
+        frontTint: material?.frontGlassTint ?? 24,
+        rearTint: material?.rearGlassTint ?? 54,
         glarePreserve: material?.glassGlarePreserve ?? 45,
       },
     });

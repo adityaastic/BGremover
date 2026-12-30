@@ -21,9 +21,9 @@ import {
 import { SOLID_BACKGROUNDS, SHADOW_PRESETS, STUDIO_LOOK_PRESETS } from '@/lib/studio-presets';
 
 const GLASS_QUICK_PRESETS = [
-  { id: 'clear', label: 'Clear', front: 22, rear: 55 },
-  { id: 'factory', label: 'Factory', front: 30, rear: 70 },
-  { id: 'dark', label: 'Dark Privacy', front: 46, rear: 86 },
+  { id: 'clear', label: 'Clear', front: 16, rear: 40 },
+  { id: 'factory', label: 'Factory', front: 24, rear: 54 },
+  { id: 'dark', label: 'Dark Privacy', front: 38, rear: 74 },
 ];
 
 /**
@@ -357,8 +357,8 @@ export default function EditorOptionsBar({
           {GLASS_QUICK_PRESETS.map((gp) => {
             const active =
               material.glassEnabled !== false &&
-              Number(material.frontGlassTint ?? 30) === gp.front &&
-              Number(material.rearGlassTint ?? 70) === gp.rear;
+              Number(material.frontGlassTint ?? 24) === gp.front &&
+              Number(material.rearGlassTint ?? 54) === gp.rear;
             return (
               <button
                 key={gp.id}
