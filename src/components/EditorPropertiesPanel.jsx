@@ -14,6 +14,9 @@ import {
   Sparkles,
   Brush,
   Eraser,
+  Scissors,
+  PenTool,
+  Trash2,
   BadgeCheck,
   Hand,
   Loader2,
@@ -113,9 +116,11 @@ export default function EditorPropertiesPanel({
   detectingGlass,
   onRedetectGlass,
   onSwitchToGlassBrush,
-  // Brush
+  // Brush / Free Cut
   maskTarget,
   setMaskTarget,
+  drawTool = 'lasso',
+  setDrawTool,
   brushMode,
   setBrushMode,
   brushSize,
@@ -132,6 +137,7 @@ export default function EditorPropertiesPanel({
   onBrushUndo,
   onBrushRedo,
   onBrushReset,
+  onBrushClearAll,
   onBrushSave,
   // Branding
   branding,
@@ -787,9 +793,9 @@ export default function EditorPropertiesPanel({
             disabled={!hasImage}
             data-testid="editor-glass-brush-btn"
             onClick={onSwitchToGlassBrush}
-            className="btn-outline w-full !py-1.5 text-xs"
+            className="btn-primary w-full !py-2 text-xs"
           >
-            <Brush className="w-3.5 h-3.5" /> Paint Glass Mask on Canvas (M)
+            <Scissors className="w-3.5 h-3.5" /> Free Cut Window (Lasso / Point)
           </button>
 
           <AdvancedSection label="Advanced Glass & Chrome" open={advOpen} onToggle={() => setAdvOpen((v) => !v)}>
@@ -973,14 +979,50 @@ export default function EditorPropertiesPanel({
         </>
       ) : null}
 
-      {/* 6. ON-CANVAS MASK BRUSH PROPERTIES */}
+      {/* 6. ON-CANVAS FREE CUT (LASSO / POINT CUT) & MASK BRUSH PROPERTIES */}
       {panelMode === 'brush' ? (
         <>
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-text-primary inline-flex items-center gap-1.5">
-              <Brush className="w-3.5 h-3.5 text-accent" /> Direct Canvas Brush
+              <Scissors className="w-3.5 h-3.5 text-sky-600" /> Free Cut &amp; Mask Tool
             </span>
-            <span className="text-[10px] font-mono text-text-muted">[ / ] Size</span>
+            {maskTarget === 'glass' ? (
+              <button
+                type="button"
+                onClick={onBrushClearAll}
+                className="text-[10px] font-medium text-red-600 hover:underline inline-flex items-center gap-0.5"
+                title="Clear entire glass mask so you can Free Cut fresh"
+              >
+                <Trash2 className="w-3 h-3" /> Clear Mask
+              </button>
+            ) : null}
+          </div>
+
+          {/* 3-Mode Draw Tool Selector */}
+          <div className="grid grid-cols-3 gap-1">
+            {[
+              { id: 'lasso', label: 'Free Cut', icon: Scissors },
+              { id: 'polygon', label: 'Point Cut', icon: PenTool },
+              { id: 'brush', label: 'Brush', icon: Brush },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isAct = drawTool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setDrawTool?.(item.id)}
+                  className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold border inline-flex flex-col items-center gap-0.5 transition-all ${
+                    isAct
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -996,7 +1038,7 @@ export default function EditorPropertiesPanel({
                   : 'bg-white text-text-secondary border-gray-200'
               }`}
             >
-              Glass Mask
+              Glass / Mirror
             </button>
             <button
               type="button"
@@ -1010,7 +1052,7 @@ export default function EditorPropertiesPanel({
                   : 'bg-white text-text-secondary border-gray-200'
               }`}
             >
-              Cutout Edges
+              Car Cutout
             </button>
           </div>
 
@@ -1067,54 +1109,59 @@ export default function EditorPropertiesPanel({
           </div>
 
           <div className="p-2.5 rounded-xl bg-bg-subtle border border-gray-200 space-y-2">
+            {drawTool === 'brush' ? (
+              <div className="space-y-0.5">
+                <div className="flex justify-between text-[11px] text-text-secondary">
+                  <span>Brush Size</span>
+                  <span className="font-mono text-text-primary">{brushSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={6}
+                  max={140}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  className="w-full accent-[#0284C7]"
+                />
+              </div>
+            ) : null}
+
             <div className="space-y-0.5">
               <div className="flex justify-between text-[11px] text-text-secondary">
-                <span>Brush Size</span>
-                <span className="font-mono text-text-primary">{brushSize}px</span>
+                <span>Edge Feather</span>
+                <span className="font-mono text-text-primary">{brushSoftness}%</span>
               </div>
               <input
                 type="range"
-                min={6}
-                max={140}
-                value={brushSize}
-                onChange={(e) => setBrushSize(Number(e.target.value))}
+                min={0}
+                max={100}
+                value={brushSoftness}
+                onChange={(e) => setBrushSoftness(Number(e.target.value))}
                 className="w-full accent-[#0284C7]"
               />
             </div>
 
-            <AdvancedSection label="Advanced Brush" open={advOpen} onToggle={() => setAdvOpen((v) => !v)}>
-              <label className="block text-[11px] text-text-secondary">
-                Opacity ({brushOpacity}%)
-                <input
-                  type="range"
-                  min={15}
-                  max={100}
-                  value={brushOpacity}
-                  onChange={(e) => setBrushOpacity(Number(e.target.value))}
-                  className="w-full accent-[#0284C7]"
-                />
-              </label>
-              <label className="block text-[11px] text-text-secondary">
-                Edge Softness ({brushSoftness}%)
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={brushSoftness}
-                  onChange={(e) => setBrushSoftness(Number(e.target.value))}
-                  className="w-full accent-[#0284C7]"
-                />
-              </label>
-              <label className="flex items-center justify-between text-[11px] text-text-secondary cursor-pointer">
-                <span>Show Original Ghost</span>
-                <input
-                  type="checkbox"
-                  checked={brushViewMode === 'ghost'}
-                  onChange={(e) => setBrushViewMode(e.target.checked ? 'ghost' : 'overlay')}
-                  className="accent-[#0284C7] w-3.5 h-3.5"
-                />
-              </label>
-            </AdvancedSection>
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-text-secondary">Canvas View</span>
+              <div className="inline-flex rounded-md border border-gray-200 bg-white p-0.5">
+                {[
+                  { id: 'overlay', label: 'Overlay' },
+                  { id: 'clean', label: 'Live BG' },
+                  { id: 'ghost', label: 'Ghost' },
+                ].map((vm) => (
+                  <button
+                    key={vm.id}
+                    type="button"
+                    onClick={() => setBrushViewMode(vm.id)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                      brushViewMode === vm.id ? 'bg-[#0B0D12] text-white' : 'text-text-secondary'
+                    }`}
+                  >
+                    {vm.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -1123,7 +1170,7 @@ export default function EditorPropertiesPanel({
               disabled={!brushHistory?.canUndo}
               onClick={onBrushUndo}
               className="p-2 rounded-lg border border-gray-200 bg-white disabled:opacity-35"
-              title="Undo stroke"
+              title="Undo"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -1132,7 +1179,7 @@ export default function EditorPropertiesPanel({
               disabled={!brushHistory?.canRedo}
               onClick={onBrushRedo}
               className="p-2 rounded-lg border border-gray-200 bg-white disabled:opacity-35"
-              title="Redo stroke"
+              title="Redo"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -1141,7 +1188,7 @@ export default function EditorPropertiesPanel({
               disabled={!brushDirty}
               onClick={onBrushReset}
               className="p-2 rounded-lg border border-gray-200 bg-white disabled:opacity-35"
-              title="Discard brush strokes"
+              title="Reset changes"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -1157,7 +1204,11 @@ export default function EditorPropertiesPanel({
           </div>
 
           <p className="text-[10px] text-text-muted leading-snug">
-            Paint directly on the car. Scroll to zoom in, hold <kbd className="px-1 rounded bg-gray-100 border">Space</kbd> to pan (2 fingers on mobile).
+            {drawTool === 'lasso'
+              ? 'Free Cut: drag freely around any car window and release — it auto-closes and updates live.'
+              : drawTool === 'polygon'
+                ? 'Point Cut: click corners around the window frame, then click the first dot or press Enter to close.'
+                : 'Brush: paint or erase directly on the car. Use [ / ] for size, Space + drag to pan.'}
           </p>
         </>
       ) : null}

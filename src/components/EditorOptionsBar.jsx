@@ -10,6 +10,9 @@ import {
   Upload,
   Brush,
   Eraser,
+  Scissors,
+  PenTool,
+  Trash2,
   Undo2,
   Redo2,
   Check,
@@ -58,9 +61,11 @@ export default function EditorOptionsBar({
   material,
   setMaterial,
   onSwitchTool,
-  // Mask brush options
+  // Mask brush / Free Cut options
   maskTarget,
   setMaskTarget,
+  drawTool = 'lasso',
+  setDrawTool,
   brushMode,
   setBrushMode,
   brushSize,
@@ -77,6 +82,7 @@ export default function EditorOptionsBar({
   onBrushUndo,
   onBrushRedo,
   onBrushReset,
+  onBrushClearAll,
   onBrushSave,
   // Brand options
   branding,
@@ -398,13 +404,51 @@ export default function EditorOptionsBar({
         </div>
       ) : null}
 
-      {/* MASK BRUSH TOOL OPTIONS (ON-CANVAS) */}
+      {/* FREE CUT & MASK BRUSH TOOL OPTIONS (ON-CANVAS) */}
       {activeTool === 'brush' ? (
         <div className="flex items-center gap-2 min-w-max w-full justify-between">
           <div className="flex items-center gap-2">
             <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted pr-1 border-r border-gray-200">
-              Brush (M)
+              Free Cut (M)
             </span>
+
+            {/* 3-Way Draw Tool: Free Cut (Lasso) | Point Cut (Polygon) | Brush */}
+            <div className="inline-flex rounded-md border border-gray-200 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setDrawTool?.('lasso')}
+                data-testid="mask-tool-lasso"
+                title="Freehand Free Cut — draw around any window"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                  drawTool === 'lasso' ? 'bg-sky-600 text-white' : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Scissors className="w-3 h-3" /> Free Cut
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawTool?.('polygon')}
+                data-testid="mask-tool-polygon"
+                title="Point-to-Point Cut — click window corners"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                  drawTool === 'polygon' ? 'bg-sky-600 text-white' : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <PenTool className="w-3 h-3" /> Point Cut
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawTool?.('brush')}
+                data-testid="mask-tool-brush"
+                title="Soft circular brush"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                  drawTool === 'brush' ? 'bg-sky-600 text-white' : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Brush className="w-3 h-3" /> Brush
+              </button>
+            </div>
+
             <div className="inline-flex rounded-md border border-gray-200 bg-white p-0.5">
               <button
                 type="button"
@@ -417,7 +461,7 @@ export default function EditorOptionsBar({
                   maskTarget === 'glass' ? 'bg-[#0B0D12] text-white' : 'text-text-secondary'
                 }`}
               >
-                Glass Mask
+                Glass
               </button>
               <button
                 type="button"
@@ -446,7 +490,7 @@ export default function EditorOptionsBar({
                       : 'bg-white text-text-secondary border-gray-200'
                   }`}
                 >
-                  <Brush className="w-3 h-3" /> Front
+                  Front
                 </button>
                 <button
                   type="button"
@@ -458,7 +502,7 @@ export default function EditorOptionsBar({
                       : 'bg-white text-text-secondary border-gray-200'
                   }`}
                 >
-                  <Brush className="w-3 h-3" /> Rear
+                  Rear
                 </button>
               </>
             ) : (
@@ -472,7 +516,7 @@ export default function EditorOptionsBar({
                     : 'bg-white text-text-secondary border-gray-200'
                 }`}
               >
-                <Brush className="w-3 h-3" /> Restore
+                Restore
               </button>
             )}
 
@@ -490,49 +534,67 @@ export default function EditorOptionsBar({
             </button>
 
             <div className="h-4 w-px bg-gray-200" />
+            {drawTool === 'brush' ? (
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary">
+                Size
+                <input
+                  type="range"
+                  min={6}
+                  max={140}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  className="w-16 accent-[#0284C7]"
+                />
+                <span className="font-mono text-text-primary w-6">{brushSize}</span>
+              </label>
+            ) : null}
             <label className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary">
-              Size
-              <input
-                type="range"
-                min={6}
-                max={140}
-                value={brushSize}
-                onChange={(e) => setBrushSize(Number(e.target.value))}
-                className="w-20 accent-[#0284C7]"
-              />
-              <span className="font-mono text-text-primary w-6">{brushSize}</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary">
-              Soft
+              Feather
               <input
                 type="range"
                 min={0}
                 max={100}
                 value={brushSoftness}
                 onChange={(e) => setBrushSoftness(Number(e.target.value))}
-                className="w-16 accent-[#0284C7]"
+                className="w-14 accent-[#0284C7]"
               />
               <span className="font-mono text-text-primary w-7">{brushSoftness}%</span>
             </label>
             <button
               type="button"
-              onClick={() => setBrushViewMode((v) => (v === 'ghost' ? 'overlay' : 'ghost'))}
+              onClick={() =>
+                setBrushViewMode((v) => (v === 'overlay' ? 'clean' : v === 'clean' ? 'ghost' : 'overlay'))
+              }
+              title="Toggle Overlay / Clean Live Preview / Original Ghost"
               className={`px-2 py-1 rounded-md text-[11px] border ${
-                brushViewMode === 'ghost'
-                  ? 'bg-accent text-white border-accent'
-                  : 'bg-white text-text-secondary border-gray-200'
+                brushViewMode === 'clean'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : brushViewMode === 'ghost'
+                    ? 'bg-accent text-white border-accent'
+                    : 'bg-white text-text-secondary border-gray-200'
               }`}
             >
-              Ghost
+              {brushViewMode === 'clean' ? 'Live BG' : brushViewMode === 'ghost' ? 'Ghost' : 'Overlay'}
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {maskTarget === 'glass' ? (
+              <button
+                type="button"
+                onClick={onBrushClearAll}
+                data-testid="mask-clear-all-btn"
+                title="Clear entire glass mask so you can Free Cut fresh"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-gray-200 text-[11px] text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="w-3 h-3" /> Clear
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={!brushHistory?.canUndo}
               onClick={onBrushUndo}
-              title="Undo Brush Stroke"
+              title="Undo"
               className="p-1 rounded bg-white border border-gray-200 disabled:opacity-35"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -541,7 +603,7 @@ export default function EditorOptionsBar({
               type="button"
               disabled={!brushHistory?.canRedo}
               onClick={onBrushRedo}
-              title="Redo Brush Stroke"
+              title="Redo"
               className="p-1 rounded bg-white border border-gray-200 disabled:opacity-35"
             >
               <Redo2 className="w-3.5 h-3.5" />

@@ -19,6 +19,7 @@ import {
   Sun,
   Droplets,
   Brush,
+  Scissors,
   BadgeCheck,
   Hand,
   Eye,
@@ -59,7 +60,7 @@ const TOOLS = [
   { id: 'background', label: 'Background', shortcut: 'B', icon: ImageIcon, layer: 'background' },
   { id: 'shadow', label: 'Shadow', shortcut: 'S', icon: Sun, layer: 'shadow' },
   { id: 'glass', label: 'Glass', shortcut: 'G', icon: Droplets, layer: 'car' },
-  { id: 'brush', label: 'Mask Brush', shortcut: 'M', icon: Brush, layer: 'car' },
+  { id: 'brush', label: 'Free Cut', shortcut: 'M', icon: Scissors, layer: 'car' },
   { id: 'brand', label: 'Brand', shortcut: 'T', icon: BadgeCheck, layer: 'branding' },
   { id: 'hand', label: 'Hand', shortcut: 'H', icon: Hand, layer: null },
 ];
@@ -131,16 +132,18 @@ export default function ImageEditorClient({
   const [detectingGlass, setDetectingGlass] = useState(false);
   const autoGlassTriedRef = useRef(new Set());
 
-  // On-Canvas Mask Brush state
+  // On-Canvas Free Cut (Lasso / Point Cut) & Mask Brush state
   const [maskTarget, setMaskTarget] = useState('glass'); // 'glass' | 'cutout'
+  const [drawTool, setDrawTool] = useState('lasso'); // 'lasso' | 'polygon' | 'brush'
   const [brushMode, setBrushMode] = useState('front'); // 'front'|'rear'|'restore'|'erase'
   const [brushSize, setBrushSize] = useState(36);
-  const [brushOpacity, setBrushOpacity] = useState(75);
-  const [brushSoftness, setBrushSoftness] = useState(50);
-  const [brushViewMode, setBrushViewMode] = useState('overlay');
+  const [brushOpacity, setBrushOpacity] = useState(85);
+  const [brushSoftness, setBrushSoftness] = useState(35);
+  const [brushViewMode, setBrushViewMode] = useState('overlay'); // 'overlay' | 'clean' | 'ghost'
   const [brushHistory, setBrushHistory] = useState({ canUndo: false, canRedo: false });
   const [brushDirty, setBrushDirty] = useState(false);
   const [brushSaving, setBrushSaving] = useState(false);
+  const [liveGlassMaskPreview, setLiveGlassMaskPreview] = useState('');
 
   // Branding
   const defaultBrand = initialProject?.branding?.enabled
@@ -420,7 +423,7 @@ export default function ImageEditorClient({
     layerVis.car &&
     hasVisibleBg &&
     material.glassEnabled !== false &&
-    Boolean(canvasGlassMaskUrl) &&
+    Boolean(liveGlassMaskPreview || canvasGlassMaskUrl) &&
     !(activeTool === 'brush' && maskTarget === 'cutout');
 
   const handleDetectGlass = async (silent = false) => {
@@ -1196,11 +1199,14 @@ export default function ImageEditorClient({
     onRedetectGlass: () => handleDetectGlass(false),
     onSwitchToGlassBrush: () => {
       setMaskTarget('glass');
+      setDrawTool('lasso');
       setBrushMode('front');
       selectTool('brush');
     },
     maskTarget,
     setMaskTarget,
+    drawTool,
+    setDrawTool,
     brushMode,
     setBrushMode,
     brushSize,
@@ -1217,6 +1223,7 @@ export default function ImageEditorClient({
     onBrushUndo: () => brushRef.current?.undo(),
     onBrushRedo: () => brushRef.current?.redo(),
     onBrushReset: () => brushRef.current?.reset(),
+    onBrushClearAll: () => brushRef.current?.clearAll(),
     onBrushSave: () => brushRef.current?.save(),
     branding,
     setBranding,
@@ -1644,6 +1651,8 @@ export default function ImageEditorClient({
         onSwitchTool={(id) => selectTool(id)}
         maskTarget={maskTarget}
         setMaskTarget={setMaskTarget}
+        drawTool={drawTool}
+        setDrawTool={setDrawTool}
         brushMode={brushMode}
         setBrushMode={setBrushMode}
         brushSize={brushSize}
@@ -1660,6 +1669,7 @@ export default function ImageEditorClient({
         onBrushUndo={() => brushRef.current?.undo()}
         onBrushRedo={() => brushRef.current?.redo()}
         onBrushReset={() => brushRef.current?.reset()}
+        onBrushClearAll={() => brushRef.current?.clearAll()}
         onBrushSave={() => brushRef.current?.save()}
         branding={branding}
         setBranding={setBranding}
@@ -1975,7 +1985,7 @@ export default function ImageEditorClient({
                         />
                         <VehicleGlassCanvas
                           cutoutUrl={canvasCutoutUrl}
-                          glassMaskUrl={canvasGlassMaskUrl}
+                          glassMaskUrl={liveGlassMaskPreview || canvasGlassMaskUrl}
                           bgType={effectiveBgType}
                           bgUrl={canvasBgUrl}
                           bgColor={bgColor}
@@ -1998,7 +2008,7 @@ export default function ImageEditorClient({
                           />
                         ) : null}
 
-                        {/* DIRECT ON-CANVAS MASK BRUSH (NO POPUP!) */}
+                        {/* DIRECT ON-CANVAS FREE CUT (LASSO / POINT CUT) & MASK BRUSH */}
                         <OnCanvasMaskBrush
                           ref={brushRef}
                           active={activeTool === 'brush' && hasImage && Boolean(project?.id)}
@@ -2007,6 +2017,7 @@ export default function ImageEditorClient({
                           cutoutUrl={canvasCutoutUrl}
                           existingMaskUrl={canvasGlassMaskUrl}
                           maskTarget={maskTarget}
+                          drawTool={drawTool}
                           brushMode={brushMode}
                           brushSize={brushSize}
                           brushOpacity={brushOpacity}
@@ -2017,6 +2028,7 @@ export default function ImageEditorClient({
                           onHistoryChange={setBrushHistory}
                           onDirtyChange={setBrushDirty}
                           onSavingChange={setBrushSaving}
+                          onLiveMaskPreview={(dataUrl) => setLiveGlassMaskPreview(dataUrl)}
                           onCutoutSaved={(newCutoutUrl) => {
                             setProject((prev) => (prev ? { ...prev, cutoutUrl: newCutoutUrl } : prev));
                             setAiWarning('');
@@ -2024,6 +2036,7 @@ export default function ImageEditorClient({
                             toast({ title: 'Cutout updated on canvas' });
                           }}
                           onGlassMaskSaved={(newMaskUrl) => {
+                            setLiveGlassMaskPreview('');
                             setMaterial((prev) => ({
                               ...prev,
                               glassEnabled: true,
@@ -2042,9 +2055,9 @@ export default function ImageEditorClient({
                                 : prev
                             );
                             setSaveState('saved');
-                            toast({ title: 'Glass mask applied', description: 'See-through windows updated live.' });
+                            toast({ title: 'Free Cut glass saved', description: 'Window transparency updated live and for downloads.' });
                           }}
-                          onError={(msg) => toast({ title: 'Brush error', description: msg, variant: 'error' })}
+                          onError={(msg) => toast({ title: 'Free Cut error', description: msg, variant: 'error' })}
                         />
                       </>
                     ) : null}
