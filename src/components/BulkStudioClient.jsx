@@ -692,14 +692,14 @@ export default function BulkStudioClient({ initialUser }) {
                       <div className="space-y-0.5">
                         <div className="flex justify-between text-[10px] text-text-secondary">
                           <span>Front Tint</span>
-                          <span className="font-mono text-text-primary">{material.frontGlassTint ?? 38}%</span>
+                          <span className="font-mono text-text-primary">{material.frontGlassTint ?? 30}%</span>
                         </div>
                         <input
                           type="range"
                           min={0}
                           max={90}
                           disabled={running}
-                          value={material.frontGlassTint ?? 38}
+                          value={material.frontGlassTint ?? 30}
                           onChange={(e) =>
                             setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))
                           }
@@ -709,14 +709,14 @@ export default function BulkStudioClient({ initialUser }) {
                       <div className="space-y-0.5">
                         <div className="flex justify-between text-[10px] text-text-secondary">
                           <span>Rear Tint</span>
-                          <span className="font-mono text-text-primary">{material.rearGlassTint ?? 68}%</span>
+                          <span className="font-mono text-text-primary">{material.rearGlassTint ?? 70}%</span>
                         </div>
                         <input
                           type="range"
                           min={0}
                           max={94}
                           disabled={running}
-                          value={material.rearGlassTint ?? 68}
+                          value={material.rearGlassTint ?? 70}
                           onChange={(e) =>
                             setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))
                           }

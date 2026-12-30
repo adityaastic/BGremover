@@ -628,21 +628,21 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   const isSideProfile = !isPerspective34 && aspect > 1.75;
   const isFrontRear = !isPerspective34 && !isSideProfile;
 
-  // Keep shadow strictly anchored to the true tyre/chassis footprint (no protruding side wing-tips!)
+  // Keep shadow strictly anchored to the true tyre/chassis footprint (no protruding side wing-tips on straight views!)
   const footprintL = leftClipped
     ? minX
     : isFrontRear
       ? Math.max(minX + Math.round(vehW * 0.065), cMinX + Math.round(vehW * 0.005))
       : isSideProfile
-        ? Math.max(minX + Math.round(vehW * 0.045), cMinX - Math.round(vehW * 0.09))
-        : Math.max(minX + Math.round(vehW * 0.055), cMinX - Math.round(vehW * 0.01));
+        ? Math.max(minX + Math.round(vehW * 0.04), cMinX - Math.round(vehW * 0.095))
+        : Math.max(minX + Math.round(vehW * 0.04), cMinX - Math.round(vehW * 0.028));
   const footprintR = rightClipped
     ? maxX
     : isFrontRear
       ? Math.min(maxX - Math.round(vehW * 0.065), cMaxX - Math.round(vehW * 0.005))
       : isSideProfile
-        ? Math.min(maxX - Math.round(vehW * 0.045), cMaxX + Math.round(vehW * 0.09))
-        : Math.min(maxX - Math.round(vehW * 0.055), cMaxX + Math.round(vehW * 0.01));
+        ? Math.min(maxX - Math.round(vehW * 0.04), cMaxX + Math.round(vehW * 0.095))
+        : Math.min(maxX - Math.round(vehW * 0.04), cMaxX + Math.round(vehW * 0.028));
 
   const buildRibbonPath = (xStart, xEnd, topFn, botFn, shiftX = 0, taperPow = 0.65) => {
     const leftBound = Math.max(minX, Math.round(xStart));
@@ -682,59 +682,59 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     return `M ${upper.join(' L ')} L ${lower.reverse().join(' L ')} Z`;
   };
 
-  // Layer 3 (Ambient): Wider, faint ambient floor shadow — smooth fade, zero hard edges
-  const ambBottomRatio = isSideProfile ? 0.145 : isFrontRear ? 0.085 : 0.072;
+  // Layer 3 (Ambient): Wider, velvety faint ambient floor shadow — smooth fade, zero hard edges (matching target)
+  const ambBottomRatio = isSideProfile ? 0.165 : isFrontRear ? 0.10 : 0.102;
   const penumbraD = buildRibbonPath(
     footprintL,
     footprintR,
-    (gy, by, taper) => Math.min(gy - vehH * 0.12 * sizeScale * taper, by - vehH * 0.015 * taper),
+    (gy, by, taper) => Math.min(gy - vehH * 0.14 * sizeScale * taper, by - vehH * 0.02 * taper),
     (gy, _by, taper) => gy + vehH * ambBottomRatio * sizeScale * taper,
     dirShiftPx,
-    0.72
+    0.78
   );
 
-  // Layer 2 (Chassis Umbra): Deep, soft shadow under the WHOLE chassis filling the gap between wheels
-  const umbraInset = Math.round((footprintR - footprintL) * 0.025);
+  // Layer 2 (Chassis Umbra): Deep, soft velvety shadow under the WHOLE chassis filling wheel gap & 3/4 overhangs
+  const umbraInset = Math.round((footprintR - footprintL) * 0.03);
   const umbraStartX = leftClipped ? footprintL : Math.min(cMinX, footprintL + umbraInset);
   const umbraEndX = rightClipped ? footprintR : Math.max(cMaxX, footprintR - umbraInset);
-  const umbraBottomRatio = isSideProfile ? 0.082 : isFrontRear ? 0.048 : 0.036;
+  const umbraBottomRatio = isSideProfile ? 0.088 : isFrontRear ? 0.052 : 0.048;
   const umbraD = buildRibbonPath(
     umbraStartX,
     umbraEndX,
-    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.15 : 0.105) * taper, by - vehH * 0.012 * taper),
+    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.155 : 0.115) * taper, by - vehH * 0.015 * taper),
     (gy, _by, taper) => gy + vehH * umbraBottomRatio * sizeScale * taper,
     dirShiftPx * 0.25,
-    0.68
+    0.72
   );
 
-  // Layer 1B (Tight Under-Chassis Core): Fills the immediate dark floor cavity strictly between the tyres
+  // Layer 1B (Tight Under-Chassis Core): Deep dark floor cavity strictly between the tyres
   const coreInset = Math.round(Math.max(0, (cMaxX - cMinX) * 0.025));
   const chassisAoD = buildRibbonPath(
     cMinX + coreInset,
     cMaxX - coreInset,
-    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.11 : 0.065) * taper, by),
-    (gy, _by, taper) => gy + vehH * (isSideProfile ? 0.045 : isFrontRear ? 0.024 : 0.016) * sizeScale * taper,
+    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.115 : 0.072) * taper, by),
+    (gy, _by, taper) => gy + vehH * (isSideProfile ? 0.042 : isFrontRear ? 0.022 : 0.018) * sizeScale * taper,
     dirShiftPx * 0.08,
-    0.58
+    0.62
   );
 
-  // Layer 1A (Tight Tyre Contact Cushions): Very dark, tight contact shadow strictly where each visible tyre touches the floor
+  // Layer 1A (Tight Tyre Contact Cushions): Very dark, tight contact shadow tucked strictly under each visible tyre tread
   const tireShapes = (footprint.tireContacts || [])
     .slice(0, 4)
     .map((tc) => {
-      const rxOuter = Math.max(15, Math.round(tc.w * 0.62 * sizeScale));
-      const ryOuter = Math.max(6, Math.round(vehH * (isSideProfile ? 0.032 : 0.022) * sizeScale));
-      const rxCore = Math.max(10, Math.round(tc.w * 0.46 * sizeScale));
-      const ryCore = Math.max(3, Math.round(vehH * (isSideProfile ? 0.014 : 0.010) * sizeScale));
-      const cx = Math.round(vehRect.left + tc.cx + dirShiftPx * 0.05);
-      const cy = Math.round(vehRect.top + tc.contactY + distPx + ryOuter * 0.08);
+      const rxOuter = Math.max(14, Math.round(tc.w * 0.58 * sizeScale));
+      const ryOuter = Math.max(5, Math.round(vehH * (isSideProfile ? 0.022 : 0.015) * sizeScale));
+      const rxCore = Math.max(9, Math.round(tc.w * 0.42 * sizeScale));
+      const ryCore = Math.max(2.5, Math.round(vehH * (isSideProfile ? 0.010 : 0.007) * sizeScale));
+      const cx = Math.round(vehRect.left + tc.cx + dirShiftPx * 0.04);
+      const cy = Math.round(vehRect.top + tc.contactY + distPx - ryOuter * 0.12);
       const lx0 = Math.max(0, tc.startX);
       const lx1 = Math.min(footprint.width - 1, tc.endX);
       const dy = groundY ? groundY[lx1] - groundY[lx0] : 0;
       const dx = Math.max(1, lx1 - lx0);
       const angleDeg = Math.max(-22, Math.min(22, (Math.atan2(dy, dx) * 180) / Math.PI));
       return `
-        <ellipse cx="${cx}" cy="${cy}" rx="${rxOuter}" ry="${ryOuter}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy})" fill="#020305" fill-opacity="${(0.95 * factor).toFixed(3)}"/>
+        <ellipse cx="${cx}" cy="${cy}" rx="${rxOuter}" ry="${ryOuter}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy})" fill="#020305" fill-opacity="${(0.94 * factor).toFixed(3)}"/>
         <ellipse cx="${cx}" cy="${cy - 1}" rx="${rxCore}" ry="${ryCore}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy - 1})" fill="#000000" fill-opacity="${Math.min(1, 0.99 * factor).toFixed(3)}"/>
       `;
     })
@@ -749,15 +749,15 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
     </g>
   </svg>`;
 
-  const sigmaPenumbra = Math.max(20, Math.min(68, Math.round(canvasW * 0.036 * blurScale)));
-  const sigmaUmbra = Math.max(12, Math.min(38, Math.round(canvasW * 0.019 * blurScale)));
-  const sigmaCore = Math.max(6.5, Math.min(20, Number((canvasW * 0.009 * blurScale).toFixed(1))));
-  const sigmaContact = Math.max(2.2, Math.min(7.5, Number((canvasW * 0.0032 * Math.min(1.4, blurScale)).toFixed(1))));
+  const sigmaPenumbra = Math.max(24, Math.min(78, Math.round(canvasW * 0.046 * blurScale)));
+  const sigmaUmbra = Math.max(15, Math.min(46, Math.round(canvasW * 0.024 * blurScale)));
+  const sigmaCore = Math.max(7.5, Math.min(24, Number((canvasW * 0.0105 * blurScale).toFixed(1))));
+  const sigmaContact = Math.max(2.0, Math.min(6.5, Number((canvasW * 0.0028 * Math.min(1.35, blurScale)).toFixed(1))));
 
   const [penumbraPng, umbraPng, corePng, contactPng] = await Promise.all([
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${penumbraD}" fill="#080B10" fill-opacity="${(0.32 * factor).toFixed(3)}"/>`)
+        wrapSvg(`<path d="${penumbraD}" fill="#080B10" fill-opacity="${(0.28 * factor).toFixed(3)}"/>`)
       )
     )
       .blur(sigmaPenumbra)
@@ -765,7 +765,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       .toBuffer(),
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${umbraD}" fill="#030508" fill-opacity="${(0.84 * factor).toFixed(3)}"/>`)
+        wrapSvg(`<path d="${umbraD}" fill="#030508" fill-opacity="${(0.78 * factor).toFixed(3)}"/>`)
       )
     )
       .blur(sigmaUmbra)
@@ -773,7 +773,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       .toBuffer(),
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${chassisAoD}" fill="#010204" fill-opacity="${(0.76 * factor).toFixed(3)}"/>`)
+        wrapSvg(`<path d="${chassisAoD}" fill="#010204" fill-opacity="${(0.74 * factor).toFixed(3)}"/>`)
       )
     )
       .blur(sigmaCore)

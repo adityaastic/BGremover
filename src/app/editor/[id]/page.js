@@ -3,6 +3,7 @@ import connectDB from '@/lib/db';
 import { Project } from '@/models';
 import { getCustomerSession } from '@/lib/customer-auth';
 import { isValidObjectId } from '@/lib/security';
+import { DEFAULT_REALISM } from '@/lib/studio-presets';
 import ImageEditorClient from '@/components/ImageEditorClient';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export default async function ProjectEditorPage({ params }) {
     bgTransform: doc.bgTransform || { x: 0, y: 0, scale: 1 },
     customBackgroundUrl: doc.customBackgroundUrl || '',
     transform: doc.transform || { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 },
-    realism: doc.realism || { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+    realism: doc.realism || { ...DEFAULT_REALISM },
     material: doc.material || null,
     branding: doc.branding || null,
     width: doc.width || 0,

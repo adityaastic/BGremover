@@ -40,7 +40,7 @@ const ProjectSchema = new mongoose.Schema(
     realism: {
       shadowPreset: { type: String, default: 'studio' },
       shadowIntensity: { type: Number, default: 88 },
-      shadowBlur: { type: Number, default: 14 },
+      shadowBlur: { type: Number, default: 16 },
       shadowSize: { type: Number, default: 100 },
       shadowDistance: { type: Number, default: 1 },
       shadowDirection: { type: Number, default: 0 },
@@ -56,8 +56,8 @@ const ProjectSchema = new mongoose.Schema(
     material: {
       mode: { type: String, enum: ['opaque', 'glass', 'chrome'], default: 'opaque' },
       glassEnabled: { type: Boolean, default: true },
-      frontGlassTint: { type: Number, default: 38 },
-      rearGlassTint: { type: Number, default: 68 },
+      frontGlassTint: { type: Number, default: 30 },
+      rearGlassTint: { type: Number, default: 70 },
       glassGlarePreserve: { type: Number, default: 45 },
       glassMaskUrl: { type: String, default: '' },
       transparencyStrength: { type: Number, default: 35 },

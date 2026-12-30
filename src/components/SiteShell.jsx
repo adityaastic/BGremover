@@ -9,7 +9,7 @@ export default function SiteShell({ children, initialUser }) {
   const isAdmin = pathname?.startsWith('/admin');
   const isEditor = pathname?.startsWith('/editor');
 
-  if (isAdmin) {
+  if (isAdmin || isEditor) {
     return <>{children}</>;
   }
 
@@ -17,7 +17,7 @@ export default function SiteShell({ children, initialUser }) {
     <div className="min-h-screen flex flex-col bg-bg text-text-primary">
       <SiteHeader initialUser={initialUser} />
       <main className="flex-1 pt-16">{children}</main>
-      {!isEditor ? <SiteFooter /> : null}
+      <SiteFooter />
     </div>
   );
 }

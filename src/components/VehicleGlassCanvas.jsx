@@ -265,8 +265,8 @@ export default function VehicleGlassCanvas({
         pasteTop,
         solidBgRgb: solidRgb,
         options: {
-          frontTint: material?.frontGlassTint ?? 38,
-          rearTint: material?.rearGlassTint ?? 68,
+          frontTint: material?.frontGlassTint ?? 30,
+          rearTint: material?.rearGlassTint ?? 70,
           glarePreserve: material?.glassGlarePreserve ?? 45,
         },
       });
