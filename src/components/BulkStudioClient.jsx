@@ -39,6 +39,7 @@ import {
   SOLID_BACKGROUNDS,
   EXPORT_SIZE_PRESETS,
   DEFAULT_REALISM,
+  DEFAULT_MATERIAL,
   getSolidBackgroundById,
 } from '@/lib/studio-presets';
 import { useToast } from './ToastProvider';
@@ -64,6 +65,7 @@ export default function BulkStudioClient({ initialUser }) {
 
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
   const [realism, setRealism] = useState({ ...DEFAULT_REALISM });
+  const [material, setMaterial] = useState({ ...DEFAULT_MATERIAL });
   const [branding, setBranding] = useState(
     initialUser?.branding || {
       enabled: false,
@@ -310,6 +312,7 @@ export default function BulkStudioClient({ initialUser }) {
         fd.append('customBackgroundUrl', customBgUrl);
         fd.append('transform', JSON.stringify(effectiveTransform));
         fd.append('realism', JSON.stringify(realism));
+        fd.append('material', JSON.stringify(material));
         fd.append('branding', JSON.stringify(branding));
         fd.append('format', format);
         fd.append('outputWidth', String(outputWidth));
@@ -632,6 +635,98 @@ export default function BulkStudioClient({ initialUser }) {
                   ))}
                 </div>
               </div>
+
+              {/* Shadow Opacity & Softness Sliders */}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <div className="space-y-0.5">
+                  <div className="flex justify-between text-[10px] text-text-secondary">
+                    <span>Shadow Opacity</span>
+                    <span className="font-mono text-text-primary">{realism.shadowIntensity ?? 88}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    disabled={running}
+                    value={realism.shadowIntensity ?? 88}
+                    onChange={(e) =>
+                      setRealism((p) => ({ ...p, shadowPreset: 'custom', shadowIntensity: Number(e.target.value) }))
+                    }
+                    className="w-full accent-[#0284C7]"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex justify-between text-[10px] text-text-secondary">
+                    <span>Softness</span>
+                    <span className="font-mono text-text-primary">{realism.shadowBlur ?? 14}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={36}
+                    disabled={running}
+                    value={realism.shadowBlur ?? 14}
+                    onChange={(e) =>
+                      setRealism((p) => ({ ...p, shadowPreset: 'custom', shadowBlur: Number(e.target.value) }))
+                    }
+                    className="w-full accent-[#0284C7]"
+                  />
+                </div>
+              </div>
+
+              {/* See-Through Car Glass Settings (matches Editor & Export 1:1) */}
+              {vehicleType === 'car' ? (
+                <div className="p-2.5 rounded-lg bg-sky-50/60 border border-sky-200/80 space-y-2">
+                  <label className="flex items-center justify-between text-[11px] font-semibold text-text-primary cursor-pointer">
+                    <span>See-Through Car Glass</span>
+                    <input
+                      type="checkbox"
+                      disabled={running}
+                      checked={material.glassEnabled !== false}
+                      onChange={(e) => setMaterial((p) => ({ ...p, glassEnabled: e.target.checked }))}
+                      className="accent-[#0284C7] w-3.5 h-3.5"
+                    />
+                  </label>
+                  {material.glassEnabled !== false ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between text-[10px] text-text-secondary">
+                          <span>Front Tint</span>
+                          <span className="font-mono text-text-primary">{material.frontGlassTint ?? 38}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={90}
+                          disabled={running}
+                          value={material.frontGlassTint ?? 38}
+                          onChange={(e) =>
+                            setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))
+                          }
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between text-[10px] text-text-secondary">
+                          <span>Rear Tint</span>
+                          <span className="font-mono text-text-primary">{material.rearGlassTint ?? 68}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={94}
+                          disabled={running}
+                          value={material.rearGlassTint ?? 68}
+                          onChange={(e) =>
+                            setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))
+                          }
+                          className="w-full accent-[#0284C7]"
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="space-y-1">
                 <p className="text-[11px] text-text-secondary">Reflection Preset</p>

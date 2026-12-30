@@ -120,9 +120,9 @@ export default function VehicleShadowOverlay({
         return c;
       };
 
-      const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 84)));
-      const reflIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 50)));
-      const colorReflIntensity = Math.max(0, Math.min(100, Number(realism?.colorReflectionIntensity ?? 75)));
+      const shadowIntensity = Math.max(0, Math.min(100, Number(realism?.shadowIntensity ?? 88)));
+      const reflIntensity = Math.max(0, Math.min(100, Number(realism?.reflectionIntensity ?? 0)));
+      const colorReflIntensity = Math.max(0, Math.min(100, Number(realism?.colorReflectionIntensity ?? 0)));
       const shadowFactor = shadowIntensity / 100;
       const colorFactor = colorReflIntensity / 100;
       const reflMaxOpacity = Math.max(0, Math.min(0.68, (reflIntensity / 100) * 0.84));
@@ -133,13 +133,33 @@ export default function VehicleShadowOverlay({
       const distPx = ((Number(realism?.shadowDistance ?? 1) - 1) / 100) * vehH * 0.35;
       const dirShiftPx =
         ((Number(realism?.shadowDirection ?? 0) / 100) * vehW * 0.22) * (flipX ? -1 : 1);
-      const blurScale = Math.max(0.4, Math.min(2.2, Number(realism?.shadowBlur ?? 12) / 12));
+      const blurScale = Math.max(0.35, Math.min(2.5, Number(realism?.shadowBlur ?? 14) / 14));
 
-      const drawRibbon = (xStart, xEnd, topFn, botFn, shiftX) => {
+      // Detect view geometry (side profile vs straight front/rear vs 3/4 diagonal perspective)
+      const aspect = vehW / Math.max(1, vehH);
+      const yLeft = geom.groundY[geom.contactMinX] ?? geom.maxY;
+      const yRight = geom.groundY[geom.contactMaxX] ?? geom.maxY;
+      const groundSlope = Math.abs(yRight - yLeft) / Math.max(1, geom.contactMaxX - geom.contactMinX);
+      const isPerspective34 = groundSlope > 0.075;
+      const isSideProfile = !isPerspective34 && aspect > 1.75;
+      const isFrontRear = !isPerspective34 && !isSideProfile;
+
+      const footprintL = isFrontRear
+        ? Math.max(geom.minX + Math.round(vehW * 0.065), geom.contactMinX + Math.round(vehW * 0.005))
+        : isSideProfile
+          ? Math.max(geom.minX + Math.round(vehW * 0.045), geom.contactMinX - Math.round(vehW * 0.09))
+          : Math.max(geom.minX + Math.round(vehW * 0.055), geom.contactMinX - Math.round(vehW * 0.01));
+      const footprintR = isFrontRear
+        ? Math.min(geom.maxX - Math.round(vehW * 0.065), geom.contactMaxX - Math.round(vehW * 0.005))
+        : isSideProfile
+          ? Math.min(geom.maxX - Math.round(vehW * 0.045), geom.contactMaxX + Math.round(vehW * 0.09))
+          : Math.min(geom.maxX - Math.round(vehW * 0.055), geom.contactMaxX + Math.round(vehW * 0.01));
+
+      const drawRibbon = (xStart, xEnd, topFn, botFn, shiftX, taperPow = 0.65) => {
         const leftBound = Math.max(geom.minX, Math.round(xStart));
         const rightBound = Math.min(geom.maxX, Math.round(xEnd));
         const span = Math.max(1, rightBound - leftBound);
-        const samples = 56;
+        const samples = 64;
         const upper = [];
         const lower = [];
 
@@ -148,7 +168,7 @@ export default function VehicleShadowOverlay({
           const lx = Math.max(0, Math.min(w - 1, Math.round(leftBound + span * t)));
           const gy = geom.groundY[lx] + distPx;
           const by = geom.bottomY[lx] !== -1 ? geom.bottomY[lx] + distPx : gy;
-          const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.65);
+          const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), taperPow);
           const cx = padX + lx + shiftX;
 
           upper.push([cx, Math.min(gy - 1, topFn(gy, by, taper))]);
@@ -163,31 +183,37 @@ export default function VehicleShadowOverlay({
         ctx.fill();
       };
 
-      // PASS 1 (BELOW reflection): Tucked ambient floor shadow + velvety undercarriage umbra
+      // PASS 1 (Layer 3 Ambient + Layer 2 Deep Under-Chassis Shadow filling the wheel gap)
       if (shadowFactor > 0.02) {
-        const outerInset = Math.round(vehW * 0.025);
+        const ambBottomRatio = isSideProfile ? 0.145 : isFrontRear ? 0.085 : 0.072;
         ctx.save();
-        ctx.filter = `blur(${Math.max(6, Math.round(w * 0.020 * blurScale))}px)`;
-        ctx.fillStyle = `rgba(7, 11, 19, ${(0.24 * shadowFactor).toFixed(3)})`;
+        ctx.filter = `blur(${Math.max(10, Math.round(w * 0.036 * blurScale))}px)`;
+        ctx.fillStyle = `rgba(8, 11, 16, ${(0.32 * shadowFactor).toFixed(3)})`;
         drawRibbon(
-          geom.minX + outerInset,
-          geom.maxX - outerInset,
-          (gy, by, taper) => Math.min(gy - vehH * 0.085 * sizeScale * taper, by - vehH * 0.015 * taper),
-          (gy, _by, taper) => gy + vehH * 0.026 * sizeScale * taper,
-          dirShiftPx
+          footprintL,
+          footprintR,
+          (gy, by, taper) => Math.min(gy - vehH * 0.12 * sizeScale * taper, by - vehH * 0.015 * taper),
+          (gy, _by, taper) => gy + vehH * ambBottomRatio * sizeScale * taper,
+          dirShiftPx,
+          0.72
         );
         ctx.restore();
 
-        const umbraInset = Math.round(vehW * 0.032);
+        const umbraInset = Math.round((footprintR - footprintL) * 0.025);
+        const umbraStartX = Math.min(geom.contactMinX, footprintL + umbraInset);
+        const umbraEndX = Math.max(geom.contactMaxX, footprintR - umbraInset);
+        const umbraBottomRatio = isSideProfile ? 0.082 : isFrontRear ? 0.048 : 0.036;
         ctx.save();
-        ctx.filter = `blur(${Math.max(3.5, Math.round(w * 0.010 * blurScale))}px)`;
-        ctx.fillStyle = `rgba(3, 5, 9, ${(0.76 * shadowFactor).toFixed(3)})`;
+        ctx.filter = `blur(${Math.max(6, Math.round(w * 0.019 * blurScale))}px)`;
+        ctx.fillStyle = `rgba(3, 5, 8, ${(0.84 * shadowFactor).toFixed(3)})`;
         drawRibbon(
-          geom.minX + umbraInset,
-          geom.maxX - umbraInset,
-          (gy, by, taper) => Math.min(gy - vehH * 0.075 * taper, by - vehH * 0.01 * taper),
-          (gy, _by, taper) => gy + vehH * 0.013 * sizeScale * taper,
-          dirShiftPx * 0.3
+          umbraStartX,
+          umbraEndX,
+          (gy, by, taper) =>
+            Math.min(gy - vehH * (isSideProfile ? 0.15 : 0.105) * taper, by - vehH * 0.012 * taper),
+          (gy, _by, taper) => gy + vehH * umbraBottomRatio * sizeScale * taper,
+          dirShiftPx * 0.25,
+          0.68
         );
         ctx.restore();
       }
@@ -336,40 +362,45 @@ export default function VehicleShadowOverlay({
         ctx.restore();
       }
 
-      // PASS 3 (ABOVE reflection): Pitch-black tire contact cushions + tight inner chassis crease
+      // PASS 3 (ABOVE reflection): Tight under-chassis dark core + pitch-black tyre contact shadows
       if (shadowFactor > 0.02) {
-        const innerInset = Math.round(Math.max(0, (geom.contactMaxX - geom.contactMinX) * 0.03));
+        const coreInset = Math.round(Math.max(0, (geom.contactMaxX - geom.contactMinX) * 0.025));
         ctx.save();
-        ctx.filter = `blur(${Math.max(1.6, w * 0.004 * Math.min(1.3, blurScale)).toFixed(1)}px)`;
-        ctx.fillStyle = `rgba(1, 2, 4, ${(0.82 * shadowFactor).toFixed(3)})`;
+        ctx.filter = `blur(${Math.max(3.5, w * 0.009 * blurScale).toFixed(1)}px)`;
+        ctx.fillStyle = `rgba(1, 2, 4, ${(0.76 * shadowFactor).toFixed(3)})`;
         drawRibbon(
-          geom.contactMinX + innerInset,
-          geom.contactMaxX - innerInset,
-          (gy, _by, taper) => gy - vehH * 0.038 * taper,
-          (gy, _by, taper) => gy + vehH * 0.008 * sizeScale * taper,
-          dirShiftPx * 0.1
+          geom.contactMinX + coreInset,
+          geom.contactMaxX - coreInset,
+          (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.11 : 0.065) * taper, by),
+          (gy, _by, taper) =>
+            gy + vehH * (isSideProfile ? 0.045 : isFrontRear ? 0.024 : 0.016) * sizeScale * taper,
+          dirShiftPx * 0.08,
+          0.58
         );
+        ctx.restore();
 
+        ctx.save();
+        ctx.filter = `blur(${Math.max(1.4, w * 0.0032 * Math.min(1.4, blurScale)).toFixed(1)}px)`;
         for (const tc of (geom.tireContacts || []).slice(0, 4)) {
-          const rxOuter = Math.max(8, tc.w * 0.56 * sizeScale);
-          const ryOuter = Math.max(3, vehH * 0.019 * sizeScale);
-          const rxCore = Math.max(5, tc.w * 0.40 * sizeScale);
-          const ryCore = Math.max(1.8, vehH * 0.009 * sizeScale);
-          const cx = padX + tc.cx + dirShiftPx * 0.08;
+          const rxOuter = Math.max(9, tc.w * 0.62 * sizeScale);
+          const ryOuter = Math.max(3.5, vehH * (isSideProfile ? 0.032 : 0.022) * sizeScale);
+          const rxCore = Math.max(6, tc.w * 0.46 * sizeScale);
+          const ryCore = Math.max(1.8, vehH * (isSideProfile ? 0.014 : 0.010) * sizeScale);
+          const cx = padX + tc.cx + dirShiftPx * 0.05;
           const cy = tc.contactY + distPx + ryOuter * 0.08;
           const lx0 = Math.max(0, tc.startX);
           const lx1 = Math.min(w - 1, tc.endX);
           const angleRad = Math.max(
-            -0.32,
-            Math.min(0.32, Math.atan2(geom.groundY[lx1] - geom.groundY[lx0], Math.max(1, lx1 - lx0)))
+            -0.38,
+            Math.min(0.38, Math.atan2(geom.groundY[lx1] - geom.groundY[lx0], Math.max(1, lx1 - lx0)))
           );
 
-          ctx.fillStyle = `rgba(2, 3, 6, ${(0.88 * shadowFactor).toFixed(3)})`;
+          ctx.fillStyle = `rgba(2, 3, 5, ${(0.95 * shadowFactor).toFixed(3)})`;
           ctx.beginPath();
           ctx.ellipse(cx, cy, rxOuter, ryOuter, angleRad, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, 0.98 * shadowFactor).toFixed(3)})`;
+          ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(1, 0.99 * shadowFactor).toFixed(3)})`;
           ctx.beginPath();
           ctx.ellipse(cx, cy - 0.5, rxCore, ryCore, angleRad, 0, Math.PI * 2);
           ctx.fill();

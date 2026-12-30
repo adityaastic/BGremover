@@ -12,6 +12,8 @@ import {
 } from '@/lib/customer-auth';
 import { getExtension, persistFileBuffer } from '@/lib/storage';
 import { removeBackgroundLocal } from '@/lib/bg-remover';
+import { segmentCarGlassMask } from '@/lib/car-glass-segmenter';
+import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +35,8 @@ function serializeProject(p) {
     backgroundId: p.backgroundId || '',
     customBackgroundUrl: p.customBackgroundUrl || '',
     transform: p.transform || { x: 0, y: 0, scale: 0.85 },
+    realism: p.realism || { ...DEFAULT_REALISM },
+    material: p.material || { ...DEFAULT_MATERIAL },
     width: p.width || 0,
     height: p.height || 0,
     isFreeQuota: Boolean(p.isFreeQuota),
@@ -113,6 +117,31 @@ export async function POST(request) {
       folder: 'autocut-cutouts',
     });
 
+    // 2B. Dedicated ONNX Automotive Glass Segmentation (independent of BiRefNet cutout)
+    let glassMaskUrl = '';
+    if (vehicleType === 'car') {
+      try {
+        const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
+        if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
+          const glassStored = await persistFileBuffer({
+            buffer: glassRes.maskPngBuffer,
+            originalName: `${baseName}_glass_mask.png`,
+            mimeType: 'image/png',
+            folder: 'autocut-masks',
+          });
+          glassMaskUrl = glassStored.url;
+        }
+      } catch (glassErr) {
+        console.warn('Auto car-glass segmentation skipped:', glassErr?.message || glassErr);
+      }
+    }
+
+    const initialMaterial = {
+      ...DEFAULT_MATERIAL,
+      glassEnabled: Boolean(glassMaskUrl),
+      glassMaskUrl,
+    };
+
     await connectDB();
 
     // 3. Record usage & free/billable entitlement atomically (Payment bypass: tracks $0.29 without fake payment)
@@ -174,6 +203,8 @@ export async function POST(request) {
             backgroundType: 'transparent',
             backgroundId: '',
             transform: { x: 0, y: 0, scale: 0.85 },
+            realism: { ...DEFAULT_REALISM },
+            material: initialMaterial,
             width: aiResult.width,
             height: aiResult.height,
             isFreeQuota,
@@ -201,6 +232,8 @@ export async function POST(request) {
         cutoutStorageProvider: cutoutStored.provider,
         backgroundType: 'transparent',
         transform: { x: 0, y: 0, scale: 0.85 },
+        realism: { ...DEFAULT_REALISM },
+        material: initialMaterial,
         width: aiResult.width,
         height: aiResult.height,
         isFreeQuota,

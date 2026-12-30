@@ -68,6 +68,7 @@ import {
 } from '@/lib/studio-presets';
 import MaskRefineModal from './MaskRefineModal';
 import VehicleShadowOverlay from './VehicleShadowOverlay';
+import VehicleGlassCanvas from './VehicleGlassCanvas';
 import { ShowroomFloorLightOverlay, VehicleGlassLightOverlay } from './ShowroomLightOverlay';
 import { useToast } from './ToastProvider';
 
@@ -97,6 +98,7 @@ export default function ImageEditorClient({
   const bgInputRef = useRef(null);
   const logoInputRef = useRef(null);
   const canvasRef = useRef(null);
+  const stageInnerRef = useRef(null);
   const rightDownloadRef = useRef(null);
 
   const [usage, setUsage] = useState(initialUser.usage);
@@ -142,7 +144,8 @@ export default function ImageEditorClient({
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [copyingImage, setCopyingImage] = useState(false);
   const [copiedRecently, setCopiedRecently] = useState(false);
-  const [activeStudioLook, setActiveStudioLook] = useState('lallier-showroom');
+  const [activeStudioLook, setActiveStudioLook] = useState('dealership-ground');
+  const [glassCanvasReady, setGlassCanvasReady] = useState(false);
 
   // Step 6: Branding
   const defaultBrand = initialProject?.branding?.enabled
@@ -362,6 +365,22 @@ export default function ImageEditorClient({
     bgType === 'custom' && project?.id && customBgUrl && /^https?:\/\//i.test(customBgUrl)
       ? `/api/projects/${project.id}/asset?kind=background&v=${encodeURIComponent(customBgUrl)}`
       : activeBgUrl;
+  const activeGlassMaskKey =
+    material?.glassMaskUrl ||
+    project?.material?.glassMaskUrl ||
+    (material?.mode === 'glass' ? material?.materialMaskUrl : '') ||
+    '';
+  const canvasGlassMaskUrl =
+    project?.id && activeGlassMaskKey
+      ? `/api/projects/${project.id}/asset?kind=glassmask&v=${encodeURIComponent(activeGlassMaskKey)}`
+      : '';
+  const floorOffsetY = hasVisibleBg
+    ? activePreset?.category === 'Dealership' || (branding.enabled && branding.bannerEnabled)
+      ? 0.05
+      : 0.085
+    : 0;
+  const glassSeeThroughActive =
+    hasVisibleBg && material.glassEnabled !== false && Boolean(canvasGlassMaskUrl);
 
   const hasImage = Boolean(project?.cutoutUrl);
   const isUnlimited = Boolean(usage?.isUnlimited);
@@ -493,6 +512,9 @@ export default function ImageEditorClient({
       setBgType('transparent');
       setBgId('');
       setTransform({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
+      setRealism({ ...DEFAULT_REALISM, ...(data.project?.realism || {}) });
+      setMaterial({ ...DEFAULT_MATERIAL, ...(data.project?.material || {}) });
+      setActiveStudioLook('dealership-ground');
       setCompareMode(false);
       setZoom(1);
       setActiveStep(2);
@@ -529,15 +551,16 @@ export default function ImageEditorClient({
     if (file) processVehicleFile(file);
   };
 
-  // Quick-Start Auto Studio: 1 click applies clean studio background + natural shadow + subtle reflection + centered framing
+  // Quick-Start Auto Studio: 1 click applies clean showroom backdrop + target 3-layer ground shadow + see-through glass
   const handleQuickAutoStudio = () => {
     setBgType('preset');
     setBgId('kia-lallier-vimont');
     setTransform({ x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 });
-    setRealism({ ...DEFAULT_REALISM, shadowPreset: 'natural', reflectionPreset: 'medium' });
+    setRealism({ ...DEFAULT_REALISM });
+    setActiveStudioLook('dealership-ground');
     setActiveStep(3);
     pushHistory();
-    toast({ title: 'Quick Studio applied', description: 'Showroom backdrop, natural shadow & reflection ready.' });
+    toast({ title: 'Showroom Studio applied', description: 'Target ground shadow & see-through glass active.' });
   };
 
   // 2. Upload custom background
@@ -1607,6 +1630,7 @@ export default function ImageEditorClient({
                 className="relative w-full max-w-4xl aspect-[16/10] rounded-xl overflow-hidden border border-gray-300 checkerboard select-none shadow-md"
               >
                 <div
+                  ref={stageInnerRef}
                   className="absolute inset-0 transition-transform duration-75"
                   style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
                 >
@@ -1695,14 +1719,14 @@ export default function ImageEditorClient({
                         }deg)`,
                       }}
                     >
-                      {/* Real-time 3-Layer Perspective Car Shadow, In-Shadow Exact Color Reflection & Dual-Sharpness Floor Mirror */}
+                      {/* Real-time 3-Layer Perspective Ground Shadow & Optional Floor Reflection */}
                       <VehicleShadowOverlay
                         cutoutUrl={canvasCutoutUrl}
                         visible={
                           hasVisibleBg &&
                           (realism.shadowIntensity > 0 ||
                             realism.reflectionIntensity > 0 ||
-                            Number(realism.colorReflectionIntensity ?? 75) > 0)
+                            Number(realism.colorReflectionIntensity ?? 0) > 0)
                         }
                         flipX={Boolean(transform.flipX)}
                         realism={realism}
@@ -1717,20 +1741,32 @@ export default function ImageEditorClient({
                         style={{
                           transform: `scaleX(${transform.flipX ? -1 : 1})`,
                           filter:
-                            hasVisibleBg && realism.matchLighting !== false
-                              ? 'contrast(1.05) saturate(1.04)'
+                            hasVisibleBg && realism.matchLighting === true
+                              ? 'contrast(1.04) saturate(1.03)'
                               : undefined,
-                          opacity:
-                            material.mode === 'glass'
-                              ? Math.max(0.45, 1 - (material.transparencyStrength / 100) * 0.45)
-                              : 1,
+                          opacity: glassSeeThroughActive && glassCanvasReady ? 0 : 1,
                         }}
+                      />
+                      <VehicleGlassCanvas
+                        cutoutUrl={canvasCutoutUrl}
+                        glassMaskUrl={canvasGlassMaskUrl}
+                        bgType={bgType}
+                        bgUrl={canvasBgUrl}
+                        bgColor={bgColor}
+                        bgTransform={bgTransform}
+                        transform={transform}
+                        floorOffsetY={floorOffsetY}
+                        material={material}
+                        stageRef={stageInnerRef}
+                        zoom={zoom}
+                        active={glassSeeThroughActive}
+                        onReadyChange={setGlassCanvasReady}
                       />
                       <VehicleGlassLightOverlay
                         cutoutUrl={canvasCutoutUrl}
-                        visible={hasVisibleBg && Number(realism.lightReflectionIntensity ?? 68) > 0}
+                        visible={hasVisibleBg && Number(realism.lightReflectionIntensity ?? 0) > 0}
                         flipX={Boolean(transform.flipX)}
-                        intensity={realism.lightReflectionIntensity ?? 68}
+                        intensity={realism.lightReflectionIntensity ?? 0}
                       />
 
                       {/* 4 Aspect-Ratio-Locked Corner Resize Handles */}
@@ -1914,8 +1950,14 @@ export default function ImageEditorClient({
               </span>
               <span className="text-gray-300">|</span>
               <span>Shadow {realism.shadowIntensity}%</span>
-              <span>Refl {realism.reflectionIntensity}%</span>
-              <span>Color Bounce {realism.colorReflectionIntensity ?? 75}%</span>
+              <span>Soft {realism.shadowBlur}px</span>
+              {glassSeeThroughActive ? (
+                <span className="text-sky-700 font-semibold">
+                  Glass {material.frontGlassTint ?? 38}%/{material.rearGlassTint ?? 68}%
+                </span>
+              ) : (
+                <span>Refl {realism.reflectionIntensity}%</span>
+              )}
               <span className="hidden sm:inline text-gray-300">|</span>
               <span className="hidden sm:inline">Hold Space to peek · Ctrl+Scroll zoom</span>
             </div>
@@ -2233,40 +2275,56 @@ export default function ImageEditorClient({
                 ))}
               </div>
 
-              {/* Exact Car Color Reflection Inside Shadow */}
-              <div className="p-2.5 rounded-xl bg-bg-subtle border border-gray-200 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-text-primary inline-flex items-center gap-1.5">
-                    <Palette className="w-3.5 h-3.5 text-accent" />
-                    Exact Color Reflection
-                    <span
-                      className="w-3 h-3 rounded-full border border-black/20 inline-block shrink-0"
-                      style={{ backgroundColor: dominantCarColor }}
-                      title={`Auto-sampled vehicle paint color (${dominantCarColor})`}
-                    />
-                  </span>
-                  <span className="font-mono text-text-primary font-semibold">
-                    {realism.colorReflectionIntensity ?? 75}%
-                  </span>
+              {/* Direct Shadow Opacity & Softness Controls */}
+              <div className="p-3 rounded-xl bg-bg-subtle border border-gray-200 space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-text-secondary">
+                    <span className="font-semibold text-text-primary">Shadow Opacity</span>
+                    <span className="font-mono text-text-primary">{realism.shadowIntensity ?? 88}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={realism.shadowIntensity ?? 88}
+                    data-testid="editor-shadow-opacity-slider"
+                    onChange={(e) => {
+                      setActiveStudioLook('');
+                      setRealism((p) => ({
+                        ...p,
+                        shadowPreset: 'custom',
+                        shadowIntensity: Number(e.target.value),
+                      }));
+                    }}
+                    onMouseUp={() => pushHistory()}
+                    className="w-full accent-[#0284C7]"
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={realism.colorReflectionIntensity ?? 75}
-                  data-testid="editor-color-reflection-slider"
-                  onChange={(e) => {
-                    setActiveStudioLook('');
-                    setRealism((p) => ({
-                      ...p,
-                      colorReflectionIntensity: Number(e.target.value),
-                    }));
-                  }}
-                  onMouseUp={() => pushHistory()}
-                  className="w-full accent-[#0284C7]"
-                />
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-text-secondary">
+                    <span className="font-semibold text-text-primary">Shadow Softness</span>
+                    <span className="font-mono text-text-primary">{realism.shadowBlur ?? 14}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={36}
+                    value={realism.shadowBlur ?? 14}
+                    data-testid="editor-shadow-softness-slider"
+                    onChange={(e) => {
+                      setActiveStudioLook('');
+                      setRealism((p) => ({
+                        ...p,
+                        shadowPreset: 'custom',
+                        shadowBlur: Number(e.target.value),
+                      }));
+                    }}
+                    onMouseUp={() => pushHistory()}
+                    className="w-full accent-[#0284C7]"
+                  />
+                </div>
                 <p className="text-[10px] text-text-muted leading-snug">
-                  Projects the car&apos;s exact paint color into the floor shadow &amp; glossy reflection.
+                  Perspective-tracked from tyre contact points (tight contact + under-chassis + soft ambient). Moves &amp; scales with the vehicle.
                 </p>
               </div>
 
@@ -2274,7 +2332,7 @@ export default function ImageEditorClient({
                 <span>Match Background Lighting</span>
                 <input
                   type="checkbox"
-                  checked={realism.matchLighting !== false}
+                  checked={realism.matchLighting === true}
                   onChange={(e) => {
                     setRealism((p) => ({ ...p, matchLighting: e.target.checked }));
                     pushHistory();
@@ -2327,9 +2385,118 @@ export default function ImageEditorClient({
             </div>
           ) : null}
 
-          {/* PANEL C: FLOOR REFLECTION + TRANSPARENCY & REFLECTIONS (GLASS / CHROME) */}
+          {/* PANEL C: SEE-THROUGH CAR GLASS + FLOOR REFLECTION + CHROME */}
           {activeRightTab === 'reflection' ? (
             <div className="space-y-4">
+              {/* Dedicated See-Through Car Glass Module */}
+              <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/80 space-y-2.5" data-testid="see-through-glass-panel">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-text-primary inline-flex items-center gap-1.5">
+                      <Droplets className="w-3.5 h-3.5 text-sky-600" /> See-Through Car Glass
+                    </p>
+                    <p className="text-[10px] text-text-muted mt-0.5">
+                      {activeGlassMaskKey
+                        ? 'AI window mask active — new background shows live through glass.'
+                        : 'Paint or auto-detect windows to reveal the new background through glass.'}
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={material.glassEnabled !== false}
+                      data-testid="editor-glass-enabled-toggle"
+                      onChange={(e) => {
+                        setMaterial((p) => ({ ...p, glassEnabled: e.target.checked }));
+                        pushHistory();
+                      }}
+                      className="accent-[#0284C7] w-4 h-4"
+                    />
+                    On
+                  </label>
+                </div>
+
+                {material.glassEnabled !== false ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-text-secondary">
+                        <span>Front Window Tint</span>
+                        <span className="font-mono text-text-primary font-semibold">
+                          {material.frontGlassTint ?? 38}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={90}
+                        value={material.frontGlassTint ?? 38}
+                        data-testid="editor-front-glass-tint-slider"
+                        onChange={(e) =>
+                          setMaterial((p) => ({ ...p, frontGlassTint: Number(e.target.value) }))
+                        }
+                        onMouseUp={() => pushHistory()}
+                        className="w-full accent-[#0284C7]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-text-secondary">
+                        <span>Rear Privacy Glass Tint</span>
+                        <span className="font-mono text-text-primary font-semibold">
+                          {material.rearGlassTint ?? 68}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={94}
+                        value={material.rearGlassTint ?? 68}
+                        data-testid="editor-rear-glass-tint-slider"
+                        onChange={(e) =>
+                          setMaterial((p) => ({ ...p, rearGlassTint: Number(e.target.value) }))
+                        }
+                        onMouseUp={() => pushHistory()}
+                        className="w-full accent-[#0284C7]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-text-secondary">
+                        <span>Natural Glass Glare</span>
+                        <span className="font-mono text-text-primary">
+                          {material.glassGlarePreserve ?? 45}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={material.glassGlarePreserve ?? 45}
+                        data-testid="editor-glass-glare-slider"
+                        onChange={(e) =>
+                          setMaterial((p) => ({ ...p, glassGlarePreserve: Number(e.target.value) }))
+                        }
+                        onMouseUp={() => pushHistory()}
+                        className="w-full accent-[#0284C7]"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!hasImage || !project?.id}
+                      data-testid="editor-glass-brush-btn"
+                      onClick={() => {
+                        setMaskEditKind('glass');
+                        setMaskModalOpen(true);
+                      }}
+                      className="btn-outline w-full !py-1.5 text-[11px] bg-white"
+                    >
+                      <Brush className="w-3.5 h-3.5" /> Correct Glass Mask (Brush)
+                    </button>
+                  </>
+                ) : null}
+              </div>
+
               {/* Floor Reflection Presets */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -3000,6 +3167,8 @@ export default function ImageEditorClient({
           onClose={() => setMaskModalOpen(false)}
           originalUrl={`/api/projects/${project.id}/asset?kind=original`}
           cutoutUrl={`/api/projects/${project.id}/asset?kind=cutout&v=${encodeURIComponent(project.cutoutUrl || '')}`}
+          existingMaskUrl={maskEditKind === 'glass' ? canvasGlassMaskUrl : ''}
+          backgroundPreviewUrl={canvasBgUrl}
           projectId={project.id}
           editKind={maskEditKind}
           onSaved={(newCutoutUrl) => {
@@ -3009,9 +3178,27 @@ export default function ImageEditorClient({
             toast({ title: 'Cutout updated' });
           }}
           onMaterialMaskSaved={(maskUrl, mode) => {
-            setMaterial((prev) => ({ ...prev, mode, materialMaskUrl: maskUrl }));
-            setSaveState('saved');
-            toast({ title: `${mode === 'glass' ? 'Glass transparency' : 'Chrome reflection'} mask applied` });
+            if (mode === 'glass') {
+              setMaterial((prev) => ({
+                ...prev,
+                glassEnabled: true,
+                glassMaskUrl: maskUrl,
+              }));
+              setProject((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      material: { ...(prev.material || {}), glassEnabled: true, glassMaskUrl: maskUrl },
+                    }
+                  : prev
+              );
+              setSaveState('saved');
+              toast({ title: 'Glass mask updated', description: 'See-through windows recomposed live.' });
+            } else {
+              setMaterial((prev) => ({ ...prev, mode, materialMaskUrl: maskUrl }));
+              setSaveState('saved');
+              toast({ title: 'Chrome reflection mask applied' });
+            }
           }}
         />
       ) : null}

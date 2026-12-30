@@ -30,7 +30,9 @@ export async function GET(request, context) {
       ? 'original'
       : rawKind === 'background'
         ? 'background'
-        : 'cutout';
+        : rawKind === 'glassmask'
+          ? 'glassmask'
+          : 'cutout';
 
   await connectDB();
   const project = await Project.findOne({ _id: id, userId: auth.user.id }).lean();
@@ -43,14 +45,16 @@ export async function GET(request, context) {
       ? project.originalUrl
       : kind === 'background'
         ? project.customBackgroundUrl
-        : project.cutoutUrl;
+        : kind === 'glassmask'
+          ? project.material?.glassMaskUrl || project.material?.materialMaskUrl || ''
+          : project.cutoutUrl;
   if (!url) {
     return NextResponse.json({ error: 'Asset not available.' }, { status: 404 });
   }
 
   try {
     let buffer;
-    let contentType = kind === 'cutout' ? 'image/png' : 'image/jpeg';
+    let contentType = kind === 'cutout' || kind === 'glassmask' ? 'image/png' : 'image/jpeg';
 
     if (url.startsWith('/api/uploads/')) {
       const cleanRel = decodeURIComponent(url.replace(/^\/api\/uploads\//, '').split('?')[0]);

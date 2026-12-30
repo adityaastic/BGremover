@@ -13,7 +13,9 @@ import {
 } from '@/lib/customer-auth';
 import { getExtension, persistFileBuffer } from '@/lib/storage';
 import { removeBackgroundLocal } from '@/lib/bg-remover';
+import { segmentCarGlassMask } from '@/lib/car-glass-segmenter';
 import { compositeVehicleImage } from '@/lib/compositor';
+import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { checkRateLimit, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -80,24 +82,16 @@ export async function POST(request) {
       };
     } catch {}
 
-    let realism = {
-      shadowIntensity: 84,
-      reflectionIntensity: 50,
-      reflectionBlur: 2,
-      reflectionFade: 58,
-      colorReflectionIntensity: 75,
-      lightReflectionIntensity: 70,
-      matchLighting: true,
-    };
+    let realism = { ...DEFAULT_REALISM };
     try {
       const parsedR = JSON.parse(String(formData.get('realism') || '{}'));
       realism = { ...realism, ...parsedR };
     } catch {}
 
-    let material = null;
+    let material = { ...DEFAULT_MATERIAL };
     try {
       const parsedM = JSON.parse(String(formData.get('material') || 'null'));
-      if (parsedM && typeof parsedM === 'object') material = parsedM;
+      if (parsedM && typeof parsedM === 'object') material = { ...material, ...parsedM };
     } catch {}
 
     let branding = normalizeBranding(auth.user.branding);
@@ -130,6 +124,32 @@ export async function POST(request) {
       folder: 'autocut-cutouts',
     });
 
+    // 2B. Dedicated ONNX Automotive Glass Segmentation for see-through windows in bulk mode
+    let glassMaskBuffer = null;
+    let glassMaskUrl = '';
+    if (vehicleType === 'car' && material?.glassEnabled !== false) {
+      try {
+        const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
+        if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
+          glassMaskBuffer = glassRes.maskPngBuffer;
+          const glassStored = await persistFileBuffer({
+            buffer: glassRes.maskPngBuffer,
+            originalName: `${baseName}_glass_mask.png`,
+            mimeType: 'image/png',
+            folder: 'autocut-masks',
+          });
+          glassMaskUrl = glassStored.url;
+        }
+      } catch (glassErr) {
+        console.warn('Bulk auto car-glass segmentation skipped:', glassErr?.message || glassErr);
+      }
+    }
+    const finalMaterial = {
+      ...DEFAULT_MATERIAL,
+      ...(material || {}),
+      glassMaskUrl,
+    };
+
     await connectDB();
     const userDoc = await User.findById(auth.user.id);
     if (!userDoc) return NextResponse.json({ error: 'User not found.' }, { status: 404 });
@@ -152,17 +172,19 @@ export async function POST(request) {
     userDoc.totalImagesProcessed = Number(userDoc.totalImagesProcessed || 0) + 1;
     await userDoc.save();
 
-    // 3. Render consistent showroom composite with shared realism, scale, material & custom branding
+    // 3. Render consistent showroom composite with shared realism, scale, see-through glass & custom branding
     const exportQuality = unlimited || !isFreeQuota ? 'hd' : '500kb';
     const rendered = await compositeVehicleImage({
       cutoutUrl: cutoutStored.url,
+      cutoutBuffer: aiResult.pngBuffer,
+      glassMaskBuffer,
       backgroundType,
       backgroundId,
       bgColor,
       customBackgroundUrl,
       transform,
       realism,
-      material,
+      material: finalMaterial,
       branding,
       quality: exportQuality,
       format: backgroundType === 'transparent' ? (requestedFormat === 'webp' ? 'webp' : 'png') : requestedFormat,
@@ -210,6 +232,7 @@ export async function POST(request) {
       customBackgroundUrl,
       transform,
       realism,
+      material: finalMaterial,
       branding,
       width: rendered.width,
       height: rendered.height,

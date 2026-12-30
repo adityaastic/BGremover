@@ -43,6 +43,7 @@ const exportSchema = z.object({
       reflectionBlur: z.coerce.number().min(1).max(12).optional(),
       reflectionFade: z.coerce.number().min(20).max(100).optional(),
       reflectionOffset: z.coerce.number().min(-15).max(20).optional(),
+      colorReflectionIntensity: z.coerce.number().min(0).max(100).optional(),
       lightReflectionIntensity: z.coerce.number().min(0).max(100).optional(),
       matchLighting: z.boolean().optional(),
     })
@@ -50,6 +51,11 @@ const exportSchema = z.object({
   material: z
     .object({
       mode: z.enum(['opaque', 'glass', 'chrome']).optional().default('opaque'),
+      glassEnabled: z.boolean().optional(),
+      frontGlassTint: z.coerce.number().min(0).max(92).optional(),
+      rearGlassTint: z.coerce.number().min(0).max(95).optional(),
+      glassGlarePreserve: z.coerce.number().min(0).max(100).optional(),
+      glassMaskUrl: z.string().max(800).optional(),
       transparencyStrength: z.coerce.number().min(0).max(85).optional(),
       backgroundVisibility: z.coerce.number().min(0).max(90).optional(),
       reflectionStrength: z.coerce.number().min(0).max(100).optional(),
@@ -143,11 +149,21 @@ export async function POST(request, context) {
     const customBg = opts.customBackgroundUrl ?? project.customBackgroundUrl ?? '';
     const transform = opts.transform ?? project.transform ?? { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
     const realism = opts.realism ?? project.realism ?? {
-      shadowIntensity: 75,
-      reflectionIntensity: 30,
-      matchLighting: true,
+      shadowIntensity: 88,
+      shadowBlur: 14,
+      reflectionIntensity: 0,
+      colorReflectionIntensity: 0,
+      lightReflectionIntensity: 0,
+      matchLighting: false,
     };
-    const material = opts.material ?? project.material ?? null;
+    const savedMaterial = project.material?.toObject ? project.material.toObject() : project.material || {};
+    const material = opts.material
+      ? {
+          ...savedMaterial,
+          ...opts.material,
+          glassMaskUrl: opts.material.glassMaskUrl || savedMaterial.glassMaskUrl || '',
+        }
+      : savedMaterial;
     const branding = opts.branding ?? project.branding ?? auth.user.branding ?? null;
 
     const rendered = await compositeVehicleImage({

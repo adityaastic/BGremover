@@ -4,6 +4,7 @@ import connectDB from '@/lib/db';
 import { Project } from '@/models';
 import { requireCustomer } from '@/lib/customer-auth';
 import { compositeVehicleImage } from '@/lib/compositor';
+import { DEFAULT_REALISM } from '@/lib/studio-presets';
 import { persistFileBuffer, deletePersistedFile } from '@/lib/storage';
 import { isValidObjectId, verifySameOrigin } from '@/lib/security';
 
@@ -54,7 +55,7 @@ function serializeProject(p) {
     bgTransform: p.bgTransform || { x: 0, y: 0, scale: 1 },
     customBackgroundUrl: p.customBackgroundUrl || '',
     transform: p.transform || { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 },
-    realism: p.realism || { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+    realism: p.realism || { ...DEFAULT_REALISM },
     material: p.material || null,
     branding: p.branding || null,
     width: p.width || 0,
@@ -129,7 +130,13 @@ export async function PATCH(request, context) {
     if (data.customBackgroundUrl !== undefined) project.customBackgroundUrl = data.customBackgroundUrl;
     if (data.transform !== undefined) project.transform = data.transform;
     if (data.realism !== undefined) project.realism = data.realism;
-    if (data.material !== undefined) project.material = data.material;
+    if (data.material !== undefined) {
+      project.material = {
+        ...(project.material?.toObject ? project.material.toObject() : project.material || {}),
+        ...data.material,
+        glassMaskUrl: data.material.glassMaskUrl || project.material?.glassMaskUrl || '',
+      };
+    }
     if (data.branding !== undefined) project.branding = data.branding;
 
     if (data.status !== undefined) {
@@ -147,7 +154,7 @@ export async function PATCH(request, context) {
         bgTransform: project.bgTransform || { x: 0, y: 0, scale: 1 },
         customBackgroundUrl: project.customBackgroundUrl,
         transform: project.transform,
-        realism: project.realism || { shadowIntensity: 75, reflectionIntensity: 30, matchLighting: true },
+        realism: project.realism || { ...DEFAULT_REALISM },
         material: project.material || null,
         branding: project.branding || auth.user.branding || null,
         quality: auth.user.usage?.isUnlimited || !project.isFreeQuota ? 'hd' : '500kb',

@@ -51,14 +51,28 @@ export async function POST(request, context) {
       folder: 'autocut-masks',
     });
 
+    const prevMat = project.material?.toObject ? project.material.toObject() : project.material || {};
+    const nextMode = ['opaque', 'glass', 'chrome'].includes(mode) ? mode : 'glass';
+
     project.material = {
-      ...(project.material?.toObject ? project.material.toObject() : project.material || {}),
-      mode: ['opaque', 'glass', 'chrome'].includes(mode) ? mode : 'glass',
-      materialMaskUrl: stored.url,
+      ...prevMat,
+      ...(nextMode === 'glass'
+        ? {
+            glassEnabled: true,
+            glassMaskUrl: stored.url,
+          }
+        : {
+            mode: nextMode,
+            materialMaskUrl: stored.url,
+          }),
     };
     await project.save();
 
-    return NextResponse.json({ ok: true, materialMaskUrl: stored.url });
+    return NextResponse.json({
+      ok: true,
+      materialMaskUrl: stored.url,
+      glassMaskUrl: nextMode === 'glass' ? stored.url : prevMat.glassMaskUrl || '',
+    });
   } catch (err) {
     return NextResponse.json(
       { error: safeErrorMessage(err, 'Failed to save transparency/reflection mask.') },

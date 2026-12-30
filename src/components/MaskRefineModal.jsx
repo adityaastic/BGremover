@@ -28,15 +28,18 @@ export default function MaskRefineModal({
   onClose,
   originalUrl,
   cutoutUrl,
+  existingMaskUrl = '',
+  backgroundPreviewUrl = '',
   projectId,
   editKind = 'cutout', // 'cutout' | 'glass' | 'chrome'
   onSaved,
   onMaterialMaskSaved,
 }) {
   const displayCanvasRef = useRef(null);
-  const workCanvasRef = useRef(null); // cutout RGBA OR material mask canvas
+  const workCanvasRef = useRef(null); // cutout RGBA OR 2-zone glass/chrome mask canvas
   const origCanvasRef = useRef(null); // aligned original image
   const cutBaseCanvasRef = useRef(null); // aligned cutout image (for glass/chrome preview)
+  const bgPreviewImgRef = useRef(null); // optional showroom backdrop for live glass brush preview
   const historyRef = useRef([]);
   const historyIdxRef = useRef(-1);
   const drawingRef = useRef(false);
@@ -46,6 +49,7 @@ export default function MaskRefineModal({
   const panStartRef = useRef({ clientX: 0, clientY: 0, startX: 0, startY: 0 });
 
   const [tool, setTool] = useState(editKind === 'cutout' ? 'restore' : 'paint');
+  const [glassZone, setGlassZone] = useState('front'); // 'front' (lighter tint, R channel) | 'rear' (darker privacy, G channel)
   const [brushSize, setBrushSize] = useState(36);
   const [brushOpacity, setBrushOpacity] = useState(editKind === 'cutout' ? 100 : 65);
   const [edgeSoftness, setEdgeSoftness] = useState(55); // 0..100
@@ -100,18 +104,55 @@ export default function MaskRefineModal({
     }
 
     if (editKind === 'glass') {
-      // Live visual transparency preview: painted white mask reduces opacity so checkerboard shows through
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.globalAlpha = 0.65;
-      ctx.drawImage(work, 0, 0, disp.width, disp.height);
-      ctx.restore();
+      // Show showroom background behind glass if available, else checkerboard
+      const bgImg = bgPreviewImgRef.current;
+      if (bgImg) {
+        ctx.clearRect(0, 0, disp.width, disp.height);
+        ctx.drawImage(bgImg, 0, 0, disp.width, disp.height);
+      }
 
-      // Subtle cyan highlight so user sees painted transparent regions clearly
-      ctx.save();
-      ctx.globalAlpha = 0.25;
-      ctx.drawImage(work, 0, 0, disp.width, disp.height);
-      ctx.restore();
+      // Draw cutout with live visual preview of the 2-zone glass mask:
+      // Red channel (Front glass) shown in crisp cyan overlay; Green channel (Rear darker glass) shown in magenta overlay
+      if (cutBase) {
+        const tmp = document.createElement('canvas');
+        tmp.width = disp.width;
+        tmp.height = disp.height;
+        const tctx = tmp.getContext('2d');
+        tctx.drawImage(cutBase, 0, 0, disp.width, disp.height);
+        tctx.globalCompositeOperation = 'destination-out';
+        tctx.globalAlpha = bgImg ? 0.55 : 0.45;
+        tctx.drawImage(work, 0, 0, disp.width, disp.height);
+        ctx.drawImage(tmp, 0, 0);
+      }
+
+      // Color-coded zone tint overlay so user clearly sees Front (Cyan) vs Rear (Purple/Magenta) glass zones
+      const wData = work.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, work.width, work.height);
+      const ov = document.createElement('canvas');
+      ov.width = work.width;
+      ov.height = work.height;
+      const octx = ov.getContext('2d');
+      const oImg = octx.createImageData(work.width, work.height);
+      for (let i = 0; i < wData.data.length; i += 4) {
+        const a = wData.data[i + 3];
+        if (a < 10) continue;
+        const r = wData.data[i];
+        const g = wData.data[i + 1];
+        if (g > r) {
+          // Rear privacy glass zone -> violet/magenta highlight
+          oImg.data[i] = 192;
+          oImg.data[i + 1] = 38;
+          oImg.data[i + 2] = 211;
+          oImg.data[i + 3] = Math.round(a * 0.42);
+        } else {
+          // Front glass zone -> sky cyan highlight
+          oImg.data[i] = 14;
+          oImg.data[i + 1] = 165;
+          oImg.data[i + 2] = 233;
+          oImg.data[i + 3] = Math.round(a * 0.38);
+        }
+      }
+      octx.putImageData(oImg, 0, 0);
+      ctx.drawImage(ov, 0, 0, disp.width, disp.height);
     } else {
       // Chrome reflection mask preview: soft sky-blue metallic overlay (original product remains opaque!)
       ctx.save();
@@ -186,9 +227,20 @@ export default function MaskRefineModal({
         img.src = src;
       });
 
-    Promise.all([loadImg(originalUrl), loadImg(cutoutUrl)])
-      .then(([origImg, cutImg]) => {
+    const loadImgOptional = (src) =>
+      src
+        ? loadImg(src).catch(() => null)
+        : Promise.resolve(null);
+
+    Promise.all([
+      loadImg(originalUrl),
+      loadImg(cutoutUrl),
+      isMaterialMode ? loadImgOptional(existingMaskUrl) : Promise.resolve(null),
+      editKind === 'glass' ? loadImgOptional(backgroundPreviewUrl) : Promise.resolve(null),
+    ])
+      .then(([origImg, cutImg, maskImg, bgPrevImg]) => {
         if (cancelled) return;
+        bgPreviewImgRef.current = bgPrevImg || null;
         const maxSide = 2000;
         const scale = Math.min(1, maxSide / Math.max(cutImg.naturalWidth, cutImg.naturalHeight));
         const w = Math.max(64, Math.round(cutImg.naturalWidth * scale));
@@ -204,8 +256,12 @@ export default function MaskRefineModal({
         const work = document.createElement('canvas');
         work.width = w;
         work.height = h;
+        const wctx = work.getContext('2d', { willReadFrequently: true });
         if (!isMaterialMode) {
-          work.getContext('2d', { willReadFrequently: true }).drawImage(cutImg, 0, 0, w, h);
+          wctx.drawImage(cutImg, 0, 0, w, h);
+        } else if (maskImg) {
+          // Pre-load the existing AI-generated or previously saved 2-zone glass/material mask!
+          wctx.drawImage(maskImg, 0, 0, w, h);
         }
         workCanvasRef.current = work;
 
@@ -238,7 +294,7 @@ export default function MaskRefineModal({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, originalUrl, cutoutUrl, editKind]);
+  }, [open, originalUrl, cutoutUrl, existingMaskUrl, backgroundPreviewUrl, editKind]);
 
   useEffect(() => {
     if (!loadingImages && open) {
@@ -322,16 +378,22 @@ export default function MaskRefineModal({
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
       } else if (isMaterialMode) {
-        // Paint non-destructive transparency (glass) or reflection (chrome) mask
+        // Paint non-destructive 2-zone glass mask (R=255 Front Glass, G=255 Rear Glass) or chrome mask
         ctx.globalCompositeOperation = 'source-over';
-        const rgb = editKind === 'glass' ? '14,165,233' : '56,189,248';
+        const rgb =
+          editKind === 'glass'
+            ? glassZone === 'rear'
+              ? '0,255,0'
+              : '255,0,0'
+            : '56,189,248';
+        const strokeAlpha = editKind === 'glass' ? opacity * 0.7 : opacity * 0.4;
         if (edgeSoftness > 5) {
           const grad = ctx.createRadialGradient(cx, cy, radius * innerRatio, cx, cy, radius);
-          grad.addColorStop(0, `rgba(${rgb},${opacity * 0.4})`);
+          grad.addColorStop(0, `rgba(${rgb},${strokeAlpha})`);
           grad.addColorStop(1, `rgba(${rgb},0)`);
           ctx.fillStyle = grad;
         } else {
-          ctx.fillStyle = `rgba(${rgb},${opacity * 0.4})`;
+          ctx.fillStyle = `rgba(${rgb},${strokeAlpha})`;
         }
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -412,7 +474,7 @@ export default function MaskRefineModal({
     setError('');
     try {
       if (isMaterialMode) {
-        // Convert painted mask canvas to clean white-on-transparent mask PNG
+        // Preserve 2-zone RGBA channels for glass (R=front, G=rear, A=max) or clean white mask for chrome
         const w = workCanvasRef.current.width;
         const h = workCanvasRef.current.height;
         const exportCanvas = document.createElement('canvas');
@@ -423,10 +485,20 @@ export default function MaskRefineModal({
         const outImg = outCtx.createImageData(w, h);
         for (let i = 0; i < srcData.data.length; i += 4) {
           const a = srcData.data[i + 3];
-          outImg.data[i] = 255;
-          outImg.data[i + 1] = 255;
-          outImg.data[i + 2] = 255;
-          outImg.data[i + 3] = Math.min(255, Math.round(a * 1.4));
+          if (editKind === 'glass') {
+            const r = srcData.data[i];
+            const g = srcData.data[i + 1];
+            const isRear = g > r;
+            outImg.data[i] = isRear ? 0 : Math.min(255, Math.round((r > 10 ? r : a) * (a / 255)));
+            outImg.data[i + 1] = isRear ? Math.min(255, Math.round((g > 10 ? g : a) * (a / 255))) : 0;
+            outImg.data[i + 2] = 0;
+            outImg.data[i + 3] = Math.max(outImg.data[i], outImg.data[i + 1]);
+          } else {
+            outImg.data[i] = 255;
+            outImg.data[i + 1] = 255;
+            outImg.data[i + 2] = 255;
+            outImg.data[i + 3] = Math.min(255, Math.round(a * 1.4));
+          }
         }
         outCtx.putImageData(outImg, 0, 0);
 
@@ -442,7 +514,10 @@ export default function MaskRefineModal({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not save mask.');
-        onMaterialMaskSaved?.(data.materialMaskUrl, editKind);
+        onMaterialMaskSaved?.(
+          editKind === 'glass' ? data.glassMaskUrl || data.materialMaskUrl : data.materialMaskUrl,
+          editKind
+        );
         onClose?.();
       } else {
         const blob = await new Promise((resolve) =>
@@ -509,23 +584,54 @@ export default function MaskRefineModal({
         {/* Toolbar */}
         <div className="px-5 py-2.5 border-b border-gray-200 bg-bg-subtle flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTool(isMaterialMode ? 'paint' : 'restore')}
-              data-testid="mask-brush-restore"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
-                tool === 'restore' || tool === 'paint'
-                  ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
-                  : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
-              }`}
-            >
-              <Brush className="w-3.5 h-3.5" />
-              {editKind === 'glass'
-                ? 'Paint Transparent'
-                : editKind === 'chrome'
-                  ? 'Paint Reflective'
-                  : 'Restore'}
-            </button>
+            {editKind === 'glass' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTool('paint');
+                    setGlassZone('front');
+                  }}
+                  data-testid="mask-brush-front-glass"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                    tool === 'paint' && glassZone === 'front'
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <Brush className="w-3.5 h-3.5" /> Front Glass
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTool('paint');
+                    setGlassZone('rear');
+                  }}
+                  data-testid="mask-brush-rear-glass"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                    tool === 'paint' && glassZone === 'rear'
+                      ? 'bg-fuchsia-600 text-white border-fuchsia-600'
+                      : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                  }`}
+                >
+                  <Brush className="w-3.5 h-3.5" /> Rear Glass (Darker)
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTool(isMaterialMode ? 'paint' : 'restore')}
+                data-testid="mask-brush-restore"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                  tool === 'restore' || tool === 'paint'
+                    ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                    : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                }`}
+              >
+                <Brush className="w-3.5 h-3.5" />
+                {editKind === 'chrome' ? 'Paint Reflective' : 'Restore'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setTool('erase')}
@@ -536,7 +642,7 @@ export default function MaskRefineModal({
                   : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
               }`}
             >
-              <Eraser className="w-3.5 h-3.5" /> {isMaterialMode ? 'Erase Mask' : 'Remove'}
+              <Eraser className="w-3.5 h-3.5" /> {editKind === 'glass' ? 'Erase (Keep Solid)' : isMaterialMode ? 'Erase Mask' : 'Remove'}
             </button>
             <button
               type="button"
