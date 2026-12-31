@@ -736,9 +736,9 @@ export default function EditorOptionsBar({
           <button
             type="button"
             disabled={aiRendering}
-            onClick={onAiStudioRender}
+            onClick={() => onAiStudioRender?.('layered-cutout')}
             data-testid="ai-studio-render-btn"
-            title="Optional Final AI Relight — after sizing & positioning your car, let Gemini relight the full studio scene"
+            title="AI Clean Glass (Layered) — removes old garage from all windows while keeping Size, Move, Shadow, Reflection & BG Switch 100% live"
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-sm hover:from-sky-500 hover:to-indigo-500 transition-all disabled:opacity-55"
           >
             {aiRendering ? (
@@ -746,7 +746,7 @@ export default function EditorOptionsBar({
             ) : (
               <Sparkles className="w-3 h-3" />
             )}
-            {aiRendering ? 'Relighting...' : aiRenderActive ? 'Re-run AI Relight' : 'Final AI Relight'}
+            {aiRendering ? 'Cleaning Glass...' : 'AI Clean Glass'}
           </button>
           <button
             type="button"

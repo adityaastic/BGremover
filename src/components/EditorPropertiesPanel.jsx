@@ -218,14 +218,14 @@ export default function EditorPropertiesPanel({
             <div className="p-2.5 rounded-xl bg-gradient-to-br from-sky-50 via-indigo-50/70 to-white border border-sky-200/90 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> Final AI Relight
+                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> AI Clean Glass (Layered)
                 </span>
-                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-600/10 text-sky-700 font-semibold">
-                  OPTIONAL
+                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-600/10 text-emerald-700 font-semibold">
+                  EDITABLE
                 </span>
               </div>
               <p className="text-[10px] leading-snug text-slate-600">
-                Your car already has live transparent glass for move/resize/BG swap. Use this optional pass for full-scene Gemini studio relighting.
+                Clears old garage from every window so ANY backdrop shines through while Size, Shadow, Reflection &amp; Branding stay 100% live.
               </p>
               <label className="flex items-center gap-1.5 text-[10px] text-slate-700 cursor-pointer">
                 <input
@@ -240,7 +240,7 @@ export default function EditorPropertiesPanel({
                 <button
                   type="button"
                   disabled={aiRendering}
-                  onClick={onAiStudioRender}
+                  onClick={() => onAiStudioRender?.('layered-cutout')}
                   data-testid="panel-ai-studio-btn"
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-[11px] font-semibold shadow-sm disabled:opacity-55"
                 >
@@ -249,17 +249,8 @@ export default function EditorPropertiesPanel({
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" />
                   )}
-                  {aiRendering ? 'Relighting (~15s)...' : aiRenderActive ? 'Re-run AI Relight' : 'Final AI Relight'}
+                  {aiRendering ? 'Cleaning Glass (~15s)...' : 'AI Clean Glass (Keep Layers)'}
                 </button>
-                {aiRenderActive ? (
-                  <button
-                    type="button"
-                    onClick={onExitAiRender}
-                    className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-[10px] font-medium text-text-secondary hover:text-text-primary"
-                  >
-                    Layers
-                  </button>
-                ) : null}
               </div>
             </div>
           ) : null}
@@ -437,12 +428,12 @@ export default function EditorPropertiesPanel({
             <button
               type="button"
               disabled={aiRendering}
-              onClick={onAiStudioRender}
+              onClick={() => onAiStudioRender?.('layered-cutout')}
               data-testid="bg-panel-ai-studio-btn"
               className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-55"
             >
               {aiRendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {aiRendering ? 'Relighting scene...' : 'Optional: Final AI Relight on This Backdrop'}
+              {aiRendering ? 'Cleaning windows (~15s)...' : 'AI Clean Glass (Keep Size, Shadow & Reflection Editable)'}
             </button>
           ) : null}
 

@@ -9,7 +9,9 @@ import {
   isGeminiStudioConfigured,
   resolveBackgroundBufferForGemini,
   renderCarInStudioWithGemini,
+  generateTransparentGlassCutoutWithGemini,
 } from '@/lib/gemini-studio';
+import { DEFAULT_MATERIAL } from '@/lib/studio-presets';
 import { getBuiltinBackgroundById } from '@/lib/backgrounds';
 import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
@@ -80,6 +82,7 @@ export async function POST(request, context) {
       return NextResponse.json({ error: 'Please upload a vehicle photo first.' }, { status: 400 });
     }
 
+    const mode = body.mode === 'flat-relight' ? 'flat-relight' : 'layered-cutout';
     const backgroundType = body.backgroundType || project.backgroundType || 'preset';
     const effectiveBgType = backgroundType === 'transparent' ? 'preset' : backgroundType;
     const backgroundId = body.backgroundId || project.backgroundId || 'kia-lallier-vimont';
@@ -89,22 +92,77 @@ export async function POST(request, context) {
     const floorReflection = Boolean(body.floorReflection);
     const glassStyle = ['clear', 'factory', 'privacy'].includes(body.glassStyle) ? body.glassStyle : 'factory';
 
-    const presetMeta = effectiveBgType === 'preset' ? getBuiltinBackgroundById(backgroundId) : null;
-    const hasBottomBanner = presetMeta?.category === 'Dealership';
-
-    const [origBuf, bgBuf] = await Promise.all([
-      fetchStoredBuffer(project.originalUrl),
-      resolveBackgroundBufferForGemini({
-        backgroundType: effectiveBgType,
-        backgroundId,
-        backgroundColor,
-        customBackgroundUrl,
-      }),
-    ]);
-
+    const origBuf = await fetchStoredBuffer(project.originalUrl);
     if (!origBuf) {
       return NextResponse.json({ error: 'Could not read stored original car photo.' }, { status: 502 });
     }
+
+    // DEFAULT MODE ('layered-cutout'):
+    // Upgrades the vehicle layer itself into a true Transparent-Glass Master PNG via Gemini Chroma-Glass + BiRefNet
+    // so Car & Background NEVER get merged — Size, Move, Rotate, Flip, Shadow, Reflection, Tint & BG Switch stay 100% live!
+    if (mode === 'layered-cutout') {
+      const cutRes = await generateTransparentGlassCutoutWithGemini(origBuf, {
+        removeRoofExtras,
+      });
+
+      const cutoutStored = await persistFileBuffer({
+        buffer: cutRes.pngBuffer,
+        originalName: `ai_glass_cutout_${id}.png`,
+        mimeType: 'image/png',
+        folder: 'autocut-cutouts',
+      });
+
+      let glassMaskUrl = '';
+      if (cutRes.glassMaskPngBuffer) {
+        const maskStored = await persistFileBuffer({
+          buffer: cutRes.glassMaskPngBuffer,
+          originalName: `ai_glass_mask_${id}.png`,
+          mimeType: 'image/png',
+          folder: 'autocut-masks',
+        });
+        glassMaskUrl = maskStored.url;
+      }
+
+      const curMat = project.material?.toObject ? project.material.toObject() : project.material || {};
+      project.cutoutUrl = cutoutStored.url;
+      project.cutoutStoredName = cutoutStored.storedName;
+      project.cutoutStorageProvider = cutoutStored.provider;
+      project.width = cutRes.width;
+      project.height = cutRes.height;
+      project.modelUsed = cutRes.modelId;
+      project.material = {
+        ...DEFAULT_MATERIAL,
+        ...curMat,
+        glassEnabled: true,
+        glassMaskUrl: glassMaskUrl || curMat.glassMaskUrl || '',
+        glassSource: 'chroma-cutout',
+        frontGlassTint: 42,
+        rearGlassTint: 58,
+      };
+      await project.save();
+
+      return NextResponse.json({
+        ok: true,
+        mode: 'layered-cutout',
+        cutoutUrl: cutoutStored.url,
+        glassMaskUrl: project.material.glassMaskUrl,
+        glassSource: 'chroma-cutout',
+        width: cutRes.width,
+        height: cutRes.height,
+        processingMs: cutRes.processingMs,
+        modelUsed: cutRes.modelId,
+      });
+    }
+
+    const presetMeta = effectiveBgType === 'preset' ? getBuiltinBackgroundById(backgroundId) : null;
+    const hasBottomBanner = presetMeta?.category === 'Dealership';
+
+    const bgBuf = await resolveBackgroundBufferForGemini({
+      backgroundType: effectiveBgType,
+      backgroundId,
+      backgroundColor,
+      customBackgroundUrl,
+    });
 
     const rendered = await renderCarInStudioWithGemini({
       originalCarBuffer: origBuf,
@@ -134,6 +192,7 @@ export async function POST(request, context) {
 
     return NextResponse.json({
       ok: true,
+      mode: 'flat-relight',
       finalUrl: stored.url,
       width: rendered.width,
       height: rendered.height,

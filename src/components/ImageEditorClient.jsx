@@ -449,7 +449,7 @@ export default function ImageEditorClient({
     Boolean(liveGlassMaskPreview || canvasGlassMaskUrl) &&
     !(activeTool === 'brush' && maskTarget === 'cutout');
 
-  const handleAiStudioRender = async () => {
+  const handleAiStudioRender = async (mode = 'layered-cutout') => {
     if (!project?.id || !hasImage || aiRendering) {
       if (!hasImage) toast({ title: 'Upload a vehicle photo first', variant: 'error' });
       return;
@@ -458,10 +458,11 @@ export default function ImageEditorClient({
       await brushRef.current?.save();
     }
 
+    const isLayered = mode !== 'flat-relight';
     const targetBgType = bgType === 'transparent' ? 'preset' : bgType;
     const targetBgId =
       targetBgType === 'preset' ? bgId || 'kia-lallier-vimont' : targetBgType === 'solid' ? bgId : '';
-    if (bgType === 'transparent') {
+    if (!isLayered && bgType === 'transparent') {
       aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
       setBgType(targetBgType);
       setBgId(targetBgId);
@@ -480,6 +481,7 @@ export default function ImageEditorClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          mode: isLayered ? 'layered-cutout' : 'flat-relight',
           backgroundType: targetBgType,
           backgroundId: targetBgId,
           bgColor,
@@ -490,23 +492,59 @@ export default function ImageEditorClient({
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.finalUrl) {
-        throw new Error(data.error || 'AI Studio render failed.');
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'AI Clean Glass failed.');
       }
 
-      aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
-      setAiRenderUrl(data.finalUrl);
-      setProject((prev) => (prev ? { ...prev, finalUrl: data.finalUrl } : prev));
-      if (activeTool === 'brush') setActiveTool('move');
-      setSaveState('saved');
-      toast({
-        title: 'Final AI Relight ready',
-        description: `Studio lighting & shadows relit in ${(
-          (data.processingMs || 0) / 1000
-        ).toFixed(1)}s — click Edit Layers anytime to keep adjusting.`,
-      });
+      if (data.mode === 'layered-cutout' && data.cutoutUrl) {
+        // Keep Car & Background 100% SEPARATE & EDITABLE (Size, Move, Shadow, Reflection, Tint, BG Swap all stay live!)
+        setAiRenderUrl('');
+        aiRenderBgSigRef.current = '';
+        setMaterial((prev) => ({
+          ...prev,
+          glassEnabled: true,
+          glassMaskUrl: data.glassMaskUrl || prev.glassMaskUrl || '',
+          glassSource: 'chroma-cutout',
+          frontGlassTint: 42,
+          rearGlassTint: 58,
+        }));
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                cutoutUrl: data.cutoutUrl,
+                width: data.width || prev.width,
+                height: data.height || prev.height,
+                material: {
+                  ...(prev.material || {}),
+                  glassEnabled: true,
+                  glassMaskUrl: data.glassMaskUrl || prev.material?.glassMaskUrl || '',
+                  glassSource: 'chroma-cutout',
+                  frontGlassTint: 42,
+                  rearGlassTint: 58,
+                },
+              }
+            : prev
+        );
+        if (activeTool === 'brush') setActiveTool('move');
+        setSaveState('saved');
+        toast({
+          title: 'AI Clean Glass ready (All layers editable)',
+          description: `Windows cleared in ${((data.processingMs || 0) / 1000).toFixed(1)}s — resize, shadow, reflection & any BG work live!`,
+        });
+      } else if (data.finalUrl) {
+        aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
+        setAiRenderUrl(data.finalUrl);
+        setProject((prev) => (prev ? { ...prev, finalUrl: data.finalUrl } : prev));
+        if (activeTool === 'brush') setActiveTool('move');
+        setSaveState('saved');
+        toast({
+          title: 'Final AI Relight ready',
+          description: `Studio lighting & shadows relit in ${((data.processingMs || 0) / 1000).toFixed(1)}s — click Edit Layers anytime to keep adjusting.`,
+        });
+      }
     } catch (err) {
-      toast({ title: 'AI Studio failed', description: err.message, variant: 'error' });
+      toast({ title: 'AI processing failed', description: err.message, variant: 'error' });
     } finally {
       setAiRendering(false);
     }
@@ -2389,7 +2427,7 @@ export default function ImageEditorClient({
                     <Loader2 className="w-7 h-7 text-sky-400 animate-spin" />
                     <p className="text-xs sm:text-sm font-semibold text-center">
                       {aiRendering
-                        ? 'AI Studio rendering photorealistic glass, reflections & shadows (~16s)...'
+                        ? 'AI cleaning car windows & building transparent-glass layer (~15s)...'
                         : progressInfo.detail || 'Processing vehicle...'}
                     </p>
                     {!aiRendering ? (
