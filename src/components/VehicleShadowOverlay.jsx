@@ -135,25 +135,23 @@ export default function VehicleShadowOverlay({
         ((Number(realism?.shadowDirection ?? 0) / 100) * vehW * 0.22) * (flipX ? -1 : 1);
       const blurScale = Math.max(0.35, Math.min(2.5, Number(realism?.shadowBlur ?? 14) / 14));
 
-      // Detect view geometry (side profile vs straight front/rear vs 3/4 diagonal perspective)
-      const aspect = vehW / Math.max(1, vehH);
-      const yLeft = geom.groundY[geom.contactMinX] ?? geom.maxY;
-      const yRight = geom.groundY[geom.contactMaxX] ?? geom.maxY;
-      const groundSlope = Math.abs(yRight - yLeft) / Math.max(1, geom.contactMaxX - geom.contactMinX);
-      const isPerspective34 = groundSlope > 0.075;
-      const isSideProfile = !isPerspective34 && aspect > 1.75;
-      const isFrontRear = !isPerspective34 && !isSideProfile;
+      // Use shared 3D view geometry from vehicle-ground-geometry.js
+      const isPerspective34 = Boolean(geom.isPerspective34);
+      const isSideProfile = Boolean(geom.isSideProfile);
+      const isFrontRear = Boolean(geom.isFrontRear);
+      const sGround = geom.shadowGroundY || geom.groundY;
+      const rGround = geom.reflGroundY || geom.groundY;
 
       const footprintL = isFrontRear
         ? Math.max(geom.minX + Math.round(vehW * 0.065), geom.contactMinX + Math.round(vehW * 0.005))
         : isSideProfile
           ? Math.max(geom.minX + Math.round(vehW * 0.04), geom.contactMinX - Math.round(vehW * 0.095))
-          : Math.max(geom.minX + Math.round(vehW * 0.04), geom.contactMinX - Math.round(vehW * 0.028));
+          : Math.max(geom.minX + Math.round(vehW * 0.04), geom.contactMinX - Math.round(vehW * 0.03));
       const footprintR = isFrontRear
         ? Math.min(geom.maxX - Math.round(vehW * 0.065), geom.contactMaxX - Math.round(vehW * 0.005))
         : isSideProfile
           ? Math.min(geom.maxX - Math.round(vehW * 0.04), geom.contactMaxX + Math.round(vehW * 0.095))
-          : Math.min(geom.maxX - Math.round(vehW * 0.04), geom.contactMaxX + Math.round(vehW * 0.028));
+          : Math.min(geom.maxX - Math.round(vehW * 0.04), geom.contactMaxX + Math.round(vehW * 0.03));
 
       const drawRibbon = (xStart, xEnd, topFn, botFn, shiftX, taperPow = 0.65) => {
         const leftBound = Math.max(geom.minX, Math.round(xStart));
@@ -166,7 +164,7 @@ export default function VehicleShadowOverlay({
         for (let i = 0; i <= samples; i++) {
           const t = i / samples;
           const lx = Math.max(0, Math.min(w - 1, Math.round(leftBound + span * t)));
-          const gy = geom.groundY[lx] + distPx;
+          const gy = sGround[lx] + distPx;
           const by = geom.bottomY[lx] !== -1 ? geom.bottomY[lx] + distPx : gy;
           const taper = Math.pow(Math.max(0, Math.sin(Math.PI * t)), taperPow);
           const cx = padX + lx + shiftX;
@@ -183,12 +181,41 @@ export default function VehicleShadowOverlay({
         ctx.fill();
       };
 
+      // Helper to fill a smooth rounded 3D footprint quad beneath 3/4 cars (eliminates floating front bumper & crooked shadow!)
+      const drawFootprintQuad = (expandX, expandY, shiftX) => {
+        const q = geom.footprintQuad;
+        if (!q || q.length !== 4) return;
+        const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+        const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+        const pts = q.map((p) => ({
+          x: padX + cx + (p.x - cx) * expandX + shiftX,
+          y: cy + (p.y - cy) * expandY + distPx,
+        }));
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const prev = pts[(i + 3) % 4];
+          const curr = pts[i];
+          const next = pts[(i + 1) % 4];
+          const mx1 = (prev.x + curr.x) * 0.5;
+          const my1 = (prev.y + curr.y) * 0.5;
+          const mx2 = (curr.x + next.x) * 0.5;
+          const my2 = (curr.y + next.y) * 0.5;
+          if (i === 0) ctx.moveTo(mx1, my1);
+          ctx.quadraticCurveTo(curr.x, curr.y, mx2, my2);
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+
       // PASS 1 (Layer 3 Ambient + Layer 2 Deep Velvety Under-Chassis Shadow filling wheel gap & overhangs)
       if (shadowFactor > 0.02) {
-        const ambBottomRatio = isSideProfile ? 0.165 : isFrontRear ? 0.10 : 0.102;
+        const ambBottomRatio = isSideProfile ? 0.165 : isFrontRear ? 0.10 : 0.115;
         ctx.save();
         ctx.filter = `blur(${Math.max(12, Math.round(w * 0.046 * blurScale))}px)`;
-        ctx.fillStyle = `rgba(8, 11, 16, ${(0.28 * shadowFactor).toFixed(3)})`;
+        ctx.fillStyle = `rgba(8, 11, 16, ${(0.30 * shadowFactor).toFixed(3)})`;
+        if (geom.footprintQuad) {
+          drawFootprintQuad(1.06 * sizeScale, 1.18 * sizeScale, dirShiftPx);
+        }
         drawRibbon(
           footprintL,
           footprintR,
@@ -202,15 +229,18 @@ export default function VehicleShadowOverlay({
         const umbraInset = Math.round((footprintR - footprintL) * 0.03);
         const umbraStartX = Math.min(geom.contactMinX, footprintL + umbraInset);
         const umbraEndX = Math.max(geom.contactMaxX, footprintR - umbraInset);
-        const umbraBottomRatio = isSideProfile ? 0.088 : isFrontRear ? 0.052 : 0.048;
+        const umbraBottomRatio = isSideProfile ? 0.088 : isFrontRear ? 0.052 : 0.058;
         ctx.save();
         ctx.filter = `blur(${Math.max(8, Math.round(w * 0.024 * blurScale))}px)`;
-        ctx.fillStyle = `rgba(3, 5, 8, ${(0.78 * shadowFactor).toFixed(3)})`;
+        ctx.fillStyle = `rgba(3, 5, 8, ${(0.80 * shadowFactor).toFixed(3)})`;
+        if (geom.footprintQuad) {
+          drawFootprintQuad(0.98 * sizeScale, 1.02 * sizeScale, dirShiftPx * 0.25);
+        }
         drawRibbon(
           umbraStartX,
           umbraEndX,
           (gy, by, taper) =>
-            Math.min(gy - vehH * (isSideProfile ? 0.155 : 0.115) * taper, by - vehH * 0.015 * taper),
+            Math.min(gy - vehH * (isSideProfile ? 0.155 : 0.125) * taper, by - vehH * 0.015 * taper),
           (gy, _by, taper) => gy + vehH * umbraBottomRatio * sizeScale * taper,
           dirShiftPx * 0.25,
           0.72
@@ -232,7 +262,7 @@ export default function VehicleShadowOverlay({
         for (let lx = geom.minX; lx <= geom.maxX; lx++) {
           const pw = paint.paintWeight[lx];
           if (pw <= 0.02) continue;
-          const gy = geom.groundY[lx] + distPx;
+          const gy = sGround[lx] + distPx;
           const hNorm = (lx - geom.minX) / Math.max(1, vehW - 1);
           const hTaper = Math.pow(Math.max(0, Math.sin(Math.PI * hNorm)), 0.45);
 
@@ -297,12 +327,12 @@ export default function VehicleShadowOverlay({
         const lumGain = 1.02 + colorFactor * 0.04;
 
         for (let lx = geom.minX; lx <= geom.maxX; lx++) {
-          const gy = geom.groundY[lx];
+          const gy = rGround[lx];
           const hNorm = (lx - geom.minX) / Math.max(1, vehW - 1);
           const hFade = hNorm < 0.025 ? hNorm / 0.025 : hNorm > 0.975 ? (1 - hNorm) / 0.025 : 1;
 
           for (let dy = 0; dy < reflDepth; dy++) {
-            const sy = Math.round(gy - dy * 1.04);
+            const sy = Math.round(gy - dy * 1.02);
             if (sy < 0 || sy >= h) continue;
 
             const sIdx = (sy * w + lx) * 4;
@@ -391,8 +421,8 @@ export default function VehicleShadowOverlay({
           const lx0 = Math.max(0, tc.startX);
           const lx1 = Math.min(w - 1, tc.endX);
           const angleRad = Math.max(
-            -0.38,
-            Math.min(0.38, Math.atan2(geom.groundY[lx1] - geom.groundY[lx0], Math.max(1, lx1 - lx0)))
+            -0.17,
+            Math.min(0.17, Math.atan2(sGround[lx1] - sGround[lx0], Math.max(1, lx1 - lx0)))
           );
 
           ctx.fillStyle = `rgba(2, 3, 5, ${(0.94 * shadowFactor).toFixed(3)})`;

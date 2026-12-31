@@ -273,8 +273,8 @@ function buildChromaGlassCutoutPrompt({ chromaMode = 'green', removeRoofExtras =
     `Task: Isolate the EXACT vehicle from this photo onto a completely flat, uniform, shadowless ${chromaLabel} background.`,
     'CRITICAL RULES:',
     `1. Replace 100% of the exterior background (garage, walls, ceiling, floor, lights, lifts, other cars, and shadows) with a completely flat, solid, even ${chromaLabel}. Do NOT add any shadows, gradients, or reflections on the ${chromaLabel} backdrop.`,
-    `2. SEE-THROUGH WINDOWS (MOST IMPORTANT): Remove 100% of the old garage/outdoor scene visible through EVERY glass window (windshield, front side windows, tiny corner glass near mirrors, rear side windows, rear quarter glass, and rear window). Replace what is seen THROUGH the glass with the SAME flat ${chromaLabel} softly darkened by natural automotive window tint (clearer through front windshield and front side windows, darker tinted through rear side and rear windows).`,
-    `3. Keep ALL solid interior and exterior parts completely opaque and natural: keep window pillars (A/B/C pillars), rubber window frames, seats, headrests, steering wheel, dashboard, interior rear-view mirror, wipers, and solid side mirror housings (never make side mirror housings ${spillWord}).`,
+    `2. SEE-THROUGH WINDOWS (MOST IMPORTANT): Remove 100% of the old garage/outdoor scene visible through EVERY glass window (windshield, front side windows, tiny corner glass near mirrors, rear side windows, rear quarter glass, and rear window). Replace ONLY the background seen THROUGH the glass with the SAME flat ${chromaLabel} softly darkened by natural automotive window tint (medium-tinted green through front windshield and front side windows, darker smoked green through rear side and rear windows) — NEVER paint the entire windshield flat solid opaque green.`,
+    `3. KEEP INTERIOR VISIBLE: Keep ALL solid interior and exterior parts clearly visible, dark, and opaque: keep window pillars (A/B/C pillars), rubber window frames, front and rear seats, headrests, steering wheel, dashboard, interior rear-view mirror, wipers, and solid side mirror housings (never erase interior seats/headrests or make mirror housings ${spillWord}).`,
     `4. VEHICLE FIDELITY: Keep the exact same vehicle, exact camera angle, exact framing, exact paint color, badges/emblems, headlights, grille, alloy wheels, tires, and trim. Do NOT cast any ${spillWord} reflection or tint onto the car body paint or chrome.`,
     roofLine,
     'Return ONLY the final edited image.',
@@ -459,6 +459,47 @@ export async function generateTransparentGlassCutoutWithGemini(
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
+
+  // Protect enclosed car windows (e.g. bright chroma windshield) from being punched hollow by BiRefNet!
+  // Only transparent pixels reachable from the 4 outer image borders are true exterior background;
+  // any enclosed hole inside the car's roof/pillars/hood is restored to full silhouette alpha so our
+  // Vlahos chroma glass matting renders smooth tinted glass instead of an empty cutout hole.
+  const isTrueExterior = new Uint8Array(total);
+  {
+    const queue = new Int32Array(total);
+    let qHead = 0;
+    let qTail = 0;
+    const enqueue = (p) => {
+      if (isTrueExterior[p]) return;
+      if (biRaw[p * 4 + 3] < 128) {
+        isTrueExterior[p] = 1;
+        queue[qTail++] = p;
+      }
+    };
+    for (let x = 0; x < width; x++) {
+      enqueue(x);
+      enqueue((height - 1) * width + x);
+    }
+    for (let y = 0; y < height; y++) {
+      enqueue(y * width);
+      enqueue(y * width + (width - 1));
+    }
+    while (qHead < qTail) {
+      const p = queue[qHead++];
+      const px = p % width;
+      const py = (p - px) / width;
+      if (px > 0) enqueue(p - 1);
+      if (px + 1 < width) enqueue(p + 1);
+      if (py > 0) enqueue(p - width);
+      if (py + 1 < height) enqueue(p + width);
+    }
+    for (let p = 0; p < total; p++) {
+      if (!isTrueExterior[p] && biRaw[p * 4 + 3] < 255) {
+        // Enclosed interior pixel (windshield/window hole): keep inside car silhouette
+        biRaw[p * 4 + 3] = 255;
+      }
+    }
+  }
 
   const key = measureCornerChromaKey(chromaRaw, width, height, chromaMode);
   if (!key) {

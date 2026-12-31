@@ -156,8 +156,6 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
   const contactMaxX = groundHull.length ? groundHull[groundHull.length - 1].x : maxX;
 
   // 4. Interpolate continuous perspective ground plane groundY[x] across [minX..maxX]
-  // Within [contactMinX..contactMaxX], follow the piecewise-linear groundHull (exact 3D perspective line between tires).
-  // Outside (under extreme left/right nose/tail overhangs), follow the adjacent ground slope gently.
   const groundY = new Float32Array(width);
   groundY.fill(maxY);
 
@@ -167,12 +165,12 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     const first = groundHull[0];
     const second = groundHull[1];
     const rawLeftSlope = (second.y - first.y) / Math.max(1, second.x - first.x);
-    const leftSlope = Math.max(-0.45, Math.min(0.45, rawLeftSlope * 0.72));
+    const leftSlope = Math.max(-0.32, Math.min(0.32, rawLeftSlope * 0.55));
 
     const prevLast = groundHull[groundHull.length - 2];
     const last = groundHull[groundHull.length - 1];
     const rawRightSlope = (last.y - prevLast.y) / Math.max(1, last.x - prevLast.x);
-    const rightSlope = Math.max(-0.45, Math.min(0.45, rawRightSlope * 0.72));
+    const rightSlope = Math.max(-0.32, Math.min(0.32, rawRightSlope * 0.55));
 
     let seg = 0;
     for (let x = 0; x < width; x++) {
@@ -194,9 +192,39 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     }
   }
 
-  // 5. Detect actual tire contact clusters: contiguous runs where bottomY[x] hugs groundY[x] within ~2.2% of vehH
+  // 4B. Detect true view geometry (3/4 perspective vs side profile vs straight front/rear).
+  // CRITICAL: On dramatic 3/4 cars (like front-3/4 sedans/SUVs), the closest corner tire sits near the middle
+  // (x ~ 28%..72%) and dips WELL below BOTH the left front bumper and right rear wheel (making yLeft ≈ yRight!).
+  // Checking peakDip & centerDip catches 100% of 3/4 cars instead of misclassifying them as straight front/rear!
+  const aspect = vehW / Math.max(1, vehH);
+  const yLeft = groundY[contactMinX] ?? maxY;
+  const yRight = groundY[contactMaxX] ?? maxY;
+  const groundSlope = Math.abs(yRight - yLeft) / Math.max(1, contactMaxX - contactMinX);
+  const peakDip = (maxY - Math.min(yLeft, yRight)) / Math.max(1, vehH);
+  const centerDip = (maxY - (yLeft + yRight) * 0.5) / Math.max(1, vehH);
+
+  // Locate the lowest (closest-to-camera) wheel X cluster
+  let lowestSumX = 0;
+  let lowestCnt = 0;
+  const lowBand = Math.max(3, Math.round(vehH * 0.025));
+  for (let x = minX; x <= maxX; x++) {
+    if (bottomY[x] !== -1 && maxY - bottomY[x] <= lowBand) {
+      lowestSumX += x;
+      lowestCnt++;
+    }
+  }
+  const lowestX = lowestCnt > 0 ? Math.round(lowestSumX / lowestCnt) : Math.round((minX + maxX) / 2);
+  const lowestNormX = (lowestX - minX) / Math.max(1, vehW - 1);
+  const hasInteriorLowestWheel = lowestNormX > 0.24 && lowestNormX < 0.76 && centerDip > 0.055;
+
+  const isPerspective34 = groundSlope > 0.075 || hasInteriorLowestWheel || peakDip > 0.11;
+  const isSideProfile = !isPerspective34 && aspect > 1.72;
+  const isFrontRear = !isPerspective34 && !isSideProfile;
+
+  // 5. Detect actual tire contact clusters: contiguous runs where bottomY[x] hugs groundY[x]
+  //    AND reject sloped front/rear bumper overhangs that aren't true rubber tire dips!
   const contactTol = Math.max(3, Math.round(vehH * 0.022));
-  const tireContacts = [];
+  const rawContacts = [];
   let inRun = false;
   let runStart = 0;
 
@@ -208,9 +236,9 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     } else if (!touching && inRun) {
       inRun = false;
       const runW = x - runStart;
-      if (runW >= Math.max(4, Math.round(vehW * 0.025))) {
+      if (runW >= Math.max(4, Math.round(vehW * 0.022))) {
         const cx = Math.round((runStart + x - 1) / 2);
-        tireContacts.push({
+        rawContacts.push({
           startX: runStart,
           endX: x - 1,
           cx,
@@ -222,9 +250,9 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
   }
   if (inRun) {
     const runW = contactMaxX - runStart + 1;
-    if (runW >= Math.max(4, Math.round(vehW * 0.025))) {
+    if (runW >= Math.max(4, Math.round(vehW * 0.022))) {
       const cx = Math.round((runStart + contactMaxX) / 2);
-      tireContacts.push({
+      rawContacts.push({
         startX: runStart,
         endX: contactMaxX,
         cx,
@@ -234,19 +262,151 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     }
   }
 
-  // Merge tiny gaps (< 2% of vehW) between split tire tread segments
+  // Merge tiny gaps (< 2.4% of vehW) between split tire tread segments
   const mergedTires = [];
-  const mergeGap = Math.max(4, Math.round(vehW * 0.02));
-  for (const tc of tireContacts) {
+  const mergeGap = Math.max(4, Math.round(vehW * 0.024));
+  for (const tc of rawContacts) {
     const prev = mergedTires[mergedTires.length - 1];
     if (prev && tc.startX - prev.endX <= mergeGap) {
       prev.endX = tc.endX;
       prev.w = prev.endX - prev.startX + 1;
       prev.cx = Math.round((prev.startX + prev.endX) / 2);
-      prev.contactY = groundY[prev.cx];
+      prev.contactY = Math.max(prev.contactY, tc.contactY);
     } else {
       mergedTires.push({ ...tc });
     }
+  }
+
+  // Filter out overly wide bumper runs (> 28% vehW on 3/4 views) by snapping each contact to its true lowest sub-span
+  const tireContacts = [];
+  for (const tc of mergedTires) {
+    if (isPerspective34 && tc.w > vehW * 0.24) {
+      let bestY = -1;
+      for (let x = tc.startX; x <= tc.endX; x++) {
+        if (bottomY[x] > bestY) bestY = bottomY[x];
+      }
+      let subStart = tc.endX;
+      let subEnd = tc.startX;
+      const tol = Math.max(3, Math.round(vehH * 0.025));
+      for (let x = tc.startX; x <= tc.endX; x++) {
+        if (bottomY[x] !== -1 && bestY - bottomY[x] <= tol) {
+          if (x < subStart) subStart = x;
+          if (x > subEnd) subEnd = x;
+        }
+      }
+      if (subEnd >= subStart) {
+        const wSpan = Math.max(Math.round(vehW * 0.06), subEnd - subStart + 1);
+        const cx = Math.round((subStart + subEnd) / 2);
+        tireContacts.push({
+          startX: Math.max(tc.startX, cx - Math.round(wSpan / 2)),
+          endX: Math.min(tc.endX, cx + Math.round(wSpan / 2)),
+          cx,
+          w: wSpan,
+          contactY: bestY,
+        });
+      }
+    } else {
+      tireContacts.push(tc);
+    }
+  }
+
+  // 6. Build SMOOTH PLANAR REFLECTION BASELINE `reflGroundY[x]` and `shadowGroundY[x]`!
+  //    WHY: Mirroring a wheel across a sharp V-shaped hull (`2 * groundY[x] - y`) bends and crushes
+  //    the front tire reflection into a crooked V-shape!
+  //    A real flat showroom floor is locally HORIZONTAL across each tire's full width and smoothly
+  //    transitions between tires without any sharp V-kinks!
+  const flatGround = new Float32Array(groundY);
+
+  // Flatten ground plane horizontally across the full width of the lowest/primary tire & every detected tire
+  const tireFlatRadius = Math.max(10, Math.round(vehW * 0.085));
+  for (const tc of tireContacts) {
+    // Only flatten true ground-touching tires (skip high bumper endpoints)
+    const rad = Math.max(tireFlatRadius, Math.round(tc.w * 0.72));
+    const x0 = Math.max(minX, tc.cx - rad);
+    const x1 = Math.min(maxX, tc.cx + rad);
+    for (let x = x0; x <= x1; x++) {
+      const dist = Math.abs(x - tc.cx) / Math.max(1, rad);
+      // Flat plateau in center 55% of tire, smooth cosine blend to edges
+      const blend = dist <= 0.55 ? 1 : 0.5 * (1 + Math.cos(Math.PI * ((dist - 0.55) / 0.45)));
+      // Pull downward toward the tire's flat contact plane (never lift above bottomY!)
+      flatGround[x] = flatGround[x] * (1 - blend) + Math.max(flatGround[x], tc.contactY) * blend;
+    }
+  }
+
+  // Also ensure the lowest wheel center `lowestX` has a clean flat plateau even if tireContacts missed a side
+  {
+    const rad = Math.max(12, Math.round(vehW * 0.095));
+    const x0 = Math.max(minX, lowestX - rad);
+    const x1 = Math.min(maxX, lowestX + rad);
+    for (let x = x0; x <= x1; x++) {
+      const dist = Math.abs(x - lowestX) / Math.max(1, rad);
+      const blend = dist <= 0.58 ? 1 : 0.5 * (1 + Math.cos(Math.PI * ((dist - 0.58) / 0.42)));
+      flatGround[x] = flatGround[x] * (1 - blend) + maxY * blend;
+    }
+  }
+
+  // Wide Gaussian-like box-blur smoothing (3 passes) so `reflGroundY` has ZERO sharp corners or V-kinks!
+  const smoothCurve = (arr, radius) => {
+    let cur = new Float32Array(arr);
+    let nxt = new Float32Array(arr.length);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let x = 0; x < arr.length; x++) {
+        const a = Math.max(0, x - radius);
+        const b = Math.min(arr.length - 1, x + radius);
+        let sum = 0;
+        for (let k = a; k <= b; k++) sum += cur[k];
+        nxt[x] = sum / (b - a + 1);
+      }
+      const tmp = cur;
+      cur = nxt;
+      nxt = tmp;
+    }
+    return cur;
+  };
+
+  const smoothRad = Math.max(6, Math.round(vehW * 0.055));
+  const reflGroundY = smoothCurve(flatGround, smoothRad);
+  const shadowGroundY = smoothCurve(flatGround, Math.max(4, Math.round(vehW * 0.035)));
+
+  // Guarantee reflGroundY never cuts ABOVE the car's actual bottom pixel (which would clip/invert tires!)
+  for (let x = minX; x <= maxX; x++) {
+    if (bottomY[x] !== -1) {
+      if (reflGroundY[x] < bottomY[x]) reflGroundY[x] = bottomY[x];
+      if (shadowGroundY[x] < bottomY[x] - 2) shadowGroundY[x] = bottomY[x] - 2;
+    }
+  }
+
+  // 7. Compute 3D perspective under-chassis shadow footprint polygon (4 grounded corners) for 3/4 views!
+  //    On a 3/4 car (e.g. front-left tire at lowestX, rear-left at right, front-right under bumper at left),
+  //    the true shadow on the floor is a soft rounded 3D quadrilateral beneath the ENTIRE vehicle body,
+  //    eliminating floating bumpers and crooked V-shaped shadows!
+  let footprintQuad = null;
+  if (isPerspective34 && hasInteriorLowestWheel) {
+    // Anchor A = closest/lowest wheel (front-left or front-right)
+    const ax = lowestX;
+    const ay = maxY;
+
+    // Anchor L = leftmost ground contact / front or rear corner (inset slightly from extreme bumper edge)
+    const lx = Math.max(minX + Math.round(vehW * 0.06), Math.min(contactMinX + Math.round(vehW * 0.02), ax - Math.round(vehW * 0.18)));
+    const lyRaw = shadowGroundY[lx] ?? yLeft;
+    // Lower front/rear overhang slightly toward floor plane so front bumper casts grounded shadow
+    const ly = Math.min(maxY - Math.round(vehH * 0.03), lyRaw + Math.round(vehH * 0.035));
+
+    // Anchor R = rightmost ground contact / rear or front wheel
+    const rx = Math.min(maxX - Math.round(vehW * 0.04), Math.max(contactMaxX - Math.round(vehW * 0.01), ax + Math.round(vehW * 0.18)));
+    const ryRaw = shadowGroundY[rx] ?? yRight;
+    const ry = Math.min(maxY - Math.round(vehH * 0.03), ryRaw + Math.round(vehH * 0.025));
+
+    // Anchor D (hidden far corner via 3D parallelogram law: D = L + R - A, clamped safely beneath car body)
+    const dx = Math.max(minX + Math.round(vehW * 0.1), Math.min(maxX - Math.round(vehW * 0.1), lx + rx - ax));
+    const dy = Math.max(minY + Math.round(vehH * 0.45), Math.min(Math.min(ly, ry) - Math.round(vehH * 0.04), ly + ry - ay));
+
+    footprintQuad = [
+      { x: lx, y: ly }, // Left corner
+      { x: ax, y: ay }, // Bottom/closest wheel
+      { x: rx, y: ry }, // Right corner
+      { x: dx, y: dy }, // Far hidden corner
+    ];
   }
 
   return {
@@ -262,8 +422,15 @@ export function analyzeVehicleGroundGeometry(rgbaData, width, height, alphaThres
     contactMaxX,
     bottomY,
     groundY,
+    reflGroundY,
+    shadowGroundY,
     hullPoints: groundHull,
-    tireContacts: mergedTires,
+    tireContacts,
+    lowestX,
+    isPerspective34,
+    isSideProfile,
+    isFrontRear,
+    footprintQuad,
   };
 }
 

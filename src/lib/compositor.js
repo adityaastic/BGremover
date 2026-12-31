@@ -606,7 +606,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   // shadowBlur acts as Shadow Softness (default 14 -> blurScale ~1.0; range 4..36 -> 0.35..2.5)
   const blurScale = Math.max(0.35, Math.min(2.5, Number(realism?.shadowBlur ?? 14) / 14));
 
-  const groundY = footprint.groundY;
+  const groundY = footprint.shadowGroundY || footprint.groundY;
   const bottomY = footprint.bottomY;
   const minX = footprint.minX;
   const maxX = footprint.maxX;
@@ -617,17 +617,34 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   const leftClipped = minX <= 4 && vehRect.left <= 4;
   const rightClipped = maxX >= footprint.width - 5 && vehRect.left + footprint.width >= canvasW - 4;
 
-  // Measure view geometry:
-  //  - Side profile: wide aspect (vehW/vehH > 1.85), flat ground line, wide wheel separation
-  //  - Straight front/rear: narrow aspect (vehW/vehH < 1.38), flat ground line, tyres near edges
-  //  - 3/4 view: noticeable diagonal perspective ground slope (groundSlope > 0.075)
-  const aspect = vehW / Math.max(1, vehH);
-  const yLeft = groundY ? groundY[cMinX] : footprint.maxY;
-  const yRight = groundY ? groundY[cMaxX] : footprint.maxY;
-  const groundSlope = Math.abs(yRight - yLeft) / Math.max(1, cMaxX - cMinX);
-  const isPerspective34 = groundSlope > 0.075;
-  const isSideProfile = !isPerspective34 && aspect > 1.75;
-  const isFrontRear = !isPerspective34 && !isSideProfile;
+  // Use shared 3D view geometry from vehicle-ground-geometry.js (fixes 3/4 car classification!)
+  const isPerspective34 = Boolean(footprint.isPerspective34);
+  const isSideProfile = Boolean(footprint.isSideProfile);
+  const isFrontRear = Boolean(footprint.isFrontRear);
+
+  const buildFootprintQuadPath = (expandX, expandY, shiftX = 0) => {
+    const q = footprint.footprintQuad;
+    if (!q || q.length !== 4) return '';
+    const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+    const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+    const pts = q.map((p) => ({
+      x: vehRect.left + cx + (p.x - cx) * expandX + shiftX,
+      y: vehRect.top + cy + (p.y - cy) * expandY + distPx,
+    }));
+    let d = '';
+    for (let i = 0; i < 4; i++) {
+      const prev = pts[(i + 3) % 4];
+      const curr = pts[i];
+      const next = pts[(i + 1) % 4];
+      const mx1 = (prev.x + curr.x) * 0.5;
+      const my1 = (prev.y + curr.y) * 0.5;
+      const mx2 = (curr.x + next.x) * 0.5;
+      const my2 = (curr.y + next.y) * 0.5;
+      if (i === 0) d += `M ${mx1.toFixed(1)},${my1.toFixed(1)} `;
+      d += `Q ${curr.x.toFixed(1)},${curr.y.toFixed(1)} ${mx2.toFixed(1)},${my2.toFixed(1)} `;
+    }
+    return `${d}Z`;
+  };
 
   // Keep shadow strictly anchored to the true tyre/chassis footprint (no protruding side wing-tips on straight views!)
   const footprintL = leftClipped
@@ -684,7 +701,8 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   };
 
   // Layer 3 (Ambient): Wider, velvety faint ambient floor shadow — smooth fade, zero hard edges (matching target)
-  const ambBottomRatio = isSideProfile ? 0.165 : isFrontRear ? 0.10 : 0.102;
+  const ambBottomRatio = isSideProfile ? 0.165 : isFrontRear ? 0.10 : 0.115;
+  const penumbraQuadD = buildFootprintQuadPath(1.06 * sizeScale, 1.18 * sizeScale, dirShiftPx);
   const penumbraD = buildRibbonPath(
     footprintL,
     footprintR,
@@ -698,11 +716,12 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   const umbraInset = Math.round((footprintR - footprintL) * 0.03);
   const umbraStartX = leftClipped ? footprintL : Math.min(cMinX, footprintL + umbraInset);
   const umbraEndX = rightClipped ? footprintR : Math.max(cMaxX, footprintR - umbraInset);
-  const umbraBottomRatio = isSideProfile ? 0.088 : isFrontRear ? 0.052 : 0.048;
+  const umbraBottomRatio = isSideProfile ? 0.088 : isFrontRear ? 0.052 : 0.058;
+  const umbraQuadD = buildFootprintQuadPath(0.98 * sizeScale, 1.02 * sizeScale, dirShiftPx * 0.25);
   const umbraD = buildRibbonPath(
     umbraStartX,
     umbraEndX,
-    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.155 : 0.115) * taper, by - vehH * 0.015 * taper),
+    (gy, by, taper) => Math.min(gy - vehH * (isSideProfile ? 0.155 : 0.125) * taper, by - vehH * 0.015 * taper),
     (gy, _by, taper) => gy + vehH * umbraBottomRatio * sizeScale * taper,
     dirShiftPx * 0.25,
     0.72
@@ -733,7 +752,7 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       const lx1 = Math.min(footprint.width - 1, tc.endX);
       const dy = groundY ? groundY[lx1] - groundY[lx0] : 0;
       const dx = Math.max(1, lx1 - lx0);
-      const angleDeg = Math.max(-22, Math.min(22, (Math.atan2(dy, dx) * 180) / Math.PI));
+      const angleDeg = Math.max(-10, Math.min(10, (Math.atan2(dy, dx) * 180) / Math.PI));
       return `
         <ellipse cx="${cx}" cy="${cy}" rx="${rxOuter}" ry="${ryOuter}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy})" fill="#020305" fill-opacity="${(0.94 * factor).toFixed(3)}"/>
         <ellipse cx="${cx}" cy="${cy - 1}" rx="${rxCore}" ry="${ryCore}" transform="rotate(${angleDeg.toFixed(1)} ${cx} ${cy - 1})" fill="#000000" fill-opacity="${Math.min(1, 0.99 * factor).toFixed(3)}"/>
@@ -758,7 +777,10 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
   const [penumbraPng, umbraPng, corePng, contactPng] = await Promise.all([
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${penumbraD}" fill="#080B10" fill-opacity="${(0.28 * factor).toFixed(3)}"/>`)
+        wrapSvg(
+          `${penumbraQuadD ? `<path d="${penumbraQuadD}" fill="#080B10" fill-opacity="${(0.30 * factor).toFixed(3)}"/>` : ''}
+           <path d="${penumbraD}" fill="#080B10" fill-opacity="${(0.30 * factor).toFixed(3)}"/>`
+        )
       )
     )
       .blur(sigmaPenumbra)
@@ -766,7 +788,10 @@ async function buildGroundShadowOverlay(canvasW, canvasH, vehRect, footprint, re
       .toBuffer(),
     sharp(
       Buffer.from(
-        wrapSvg(`<path d="${umbraD}" fill="#030508" fill-opacity="${(0.78 * factor).toFixed(3)}"/>`)
+        wrapSvg(
+          `${umbraQuadD ? `<path d="${umbraQuadD}" fill="#030508" fill-opacity="${(0.80 * factor).toFixed(3)}"/>` : ''}
+           <path d="${umbraD}" fill="#030508" fill-opacity="${(0.80 * factor).toFixed(3)}"/>`
+        )
       )
     )
       .blur(sigmaUmbra)
@@ -846,10 +871,11 @@ async function buildShowroomReflectionOverlay(
   const reflDepth = Math.max(32, Math.round(vehH * 0.50));
   if (vehW < 20 || reflDepth < 16) return null;
 
+  const rGround = footprint.reflGroundY || footprint.groundY;
   let minGroundY = sh;
   let maxGroundY = 0;
   for (let x = footprint.minX; x <= footprint.maxX; x++) {
-    const gy = footprint.groundY ? footprint.groundY[x] : footprint.maxY;
+    const gy = rGround ? rGround[x] : footprint.maxY;
     if (gy < minGroundY) minGroundY = gy;
     if (gy > maxGroundY) maxGroundY = gy;
   }
@@ -865,13 +891,13 @@ async function buildShowroomReflectionOverlay(
 
   for (let lx = footprint.minX; lx <= footprint.maxX; lx++) {
     const ox = lx - footprint.minX;
-    const gy = footprint.groundY ? footprint.groundY[lx] : footprint.maxY;
+    const gy = rGround ? rGround[lx] : footprint.maxY;
     const hNorm = ox / Math.max(1, vehW - 1);
     const hFade = hNorm < 0.025 ? hNorm / 0.025 : hNorm > 0.975 ? (1 - hNorm) / 0.025 : 1;
 
     for (let dy = 0; dy < reflDepth; dy++) {
-      // Near 1:1 perspective vertical mirror so tires & bumper reflections stay true-to-form
-      const sy = Math.round(gy - dy * 1.04);
+      // Flat-across-tire perspective vertical mirror so tires & bumper reflections stay 100% round & unbent!
+      const sy = Math.round(gy - dy * 1.02);
       if (sy < 0 || sy >= sh) continue;
 
       const srcIdx = (sy * sw + lx) * 4;
@@ -1007,10 +1033,11 @@ async function buildInShadowColorReflectionOverlay(
   const upReach = Math.max(6, Math.round(vehH * 0.035));
   const downReach = Math.max(16, Math.round(vehH * 0.135 * sizeScale));
 
+  const sGround = footprint.shadowGroundY || footprint.groundY;
   let minGroundY = sh;
   let maxGroundY = 0;
   for (let x = footprint.minX; x <= footprint.maxX; x++) {
-    const gy = footprint.groundY ? footprint.groundY[x] : footprint.maxY;
+    const gy = sGround ? sGround[x] : footprint.maxY;
     if (gy < minGroundY) minGroundY = gy;
     if (gy > maxGroundY) maxGroundY = gy;
   }
@@ -1028,7 +1055,7 @@ async function buildInShadowColorReflectionOverlay(
     if (pw <= 0.02) continue;
 
     const ox = lx - footprint.minX;
-    const gy = (footprint.groundY ? footprint.groundY[lx] : footprint.maxY) + distPx;
+    const gy = (sGround ? sGround[lx] : footprint.maxY) + distPx;
     const hNorm = ox / Math.max(1, vehW - 1);
     const hTaper = Math.pow(Math.max(0, Math.sin(Math.PI * hNorm)), 0.45);
 
