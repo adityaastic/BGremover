@@ -218,14 +218,14 @@ export default function EditorPropertiesPanel({
             <div className="p-2.5 rounded-xl bg-gradient-to-br from-sky-50 via-indigo-50/70 to-white border border-sky-200/90 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> AI Studio Render
+                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> Final AI Relight
                 </span>
                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-600/10 text-sky-700 font-semibold">
-                  GEMINI
+                  OPTIONAL
                 </span>
               </div>
               <p className="text-[10px] leading-snug text-slate-600">
-                Clean see-through windows, studio reflections &amp; realistic ground shadows in 1 click.
+                Your car already has live transparent glass for move/resize/BG swap. Use this optional pass for full-scene Gemini studio relighting.
               </p>
               <label className="flex items-center gap-1.5 text-[10px] text-slate-700 cursor-pointer">
                 <input
@@ -249,7 +249,7 @@ export default function EditorPropertiesPanel({
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" />
                   )}
-                  {aiRendering ? 'Rendering (~16s)...' : aiRenderActive ? 'Re-render AI Studio' : 'Generate AI Studio'}
+                  {aiRendering ? 'Relighting (~15s)...' : aiRenderActive ? 'Re-run AI Relight' : 'Final AI Relight'}
                 </button>
                 {aiRenderActive ? (
                   <button
@@ -442,7 +442,7 @@ export default function EditorPropertiesPanel({
               className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-55"
             >
               {aiRendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {aiRendering ? 'Rendering with AI Studio...' : 'Render Selected Backdrop with AI Studio'}
+              {aiRendering ? 'Relighting scene...' : 'Optional: Final AI Relight on This Backdrop'}
             </button>
           ) : null}
 

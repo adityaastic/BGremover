@@ -13,6 +13,10 @@ import {
 import { getExtension, persistFileBuffer } from '@/lib/storage';
 import { removeBackgroundLocal } from '@/lib/bg-remover';
 import { segmentCarGlassMask } from '@/lib/car-glass-segmenter';
+import {
+  generateTransparentGlassCutoutWithGemini,
+  isGeminiStudioConfigured,
+} from '@/lib/gemini-studio';
 import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
@@ -106,10 +110,63 @@ export async function POST(request) {
       folder: 'autocut-originals',
     });
 
-    // 2. Run actual three-layer local AI background removal (BiRefNet + Mask Quality Check + Adaptive Layer 2 Matting)
-    const aiResult = await removeBackgroundLocal(inputBuffer, { jobId, mattingMode });
-
+    // 2. Primary path for cars: Gemini Chroma-Glass + BiRefNet Silhouette Fusion -> TRUE Transparent-Glass Master PNG!
+    //    Keeps car 100% movable/resizable/rotatable on ANY background with spotless see-through windows & zero old garage.
+    //    Falls back seamlessly to local BiRefNet + ONNX glass segmentation if Gemini is unavailable or for bikes.
+    const cutoutEngine = String(formData.get('cutoutEngine') || 'auto').toLowerCase();
     const baseName = path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'vehicle';
+
+    let aiResult = null;
+    let glassMaskUrl = '';
+    let glassSource = 'local';
+
+    if (vehicleType === 'car' && cutoutEngine !== 'local' && isGeminiStudioConfigured()) {
+      try {
+        aiResult = await generateTransparentGlassCutoutWithGemini(inputBuffer, {
+          removeRoofExtras: true,
+          jobId,
+        });
+        glassSource = 'chroma-cutout';
+        if (aiResult.glassMaskPngBuffer) {
+          const glassStored = await persistFileBuffer({
+            buffer: aiResult.glassMaskPngBuffer,
+            originalName: `${baseName}_glass_mask.png`,
+            mimeType: 'image/png',
+            folder: 'autocut-masks',
+          });
+          glassMaskUrl = glassStored.url;
+        }
+      } catch (gemErr) {
+        console.warn(
+          'Gemini transparent-glass cutout failed, falling back to local BiRefNet:',
+          gemErr?.message || gemErr
+        );
+        aiResult = null;
+        glassSource = 'local';
+      }
+    }
+
+    if (!aiResult) {
+      // Fallback: Three-layer local AI background removal + local ONNX car-glass segmentation
+      aiResult = await removeBackgroundLocal(inputBuffer, { jobId, mattingMode });
+      if (vehicleType === 'car') {
+        try {
+          const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
+          if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
+            const glassStored = await persistFileBuffer({
+              buffer: glassRes.maskPngBuffer,
+              originalName: `${baseName}_glass_mask.png`,
+              mimeType: 'image/png',
+              folder: 'autocut-masks',
+            });
+            glassMaskUrl = glassStored.url;
+          }
+        } catch (glassErr) {
+          console.warn('Auto car-glass segmentation skipped:', glassErr?.message || glassErr);
+        }
+      }
+    }
+
     const cutoutStored = await persistFileBuffer({
       buffer: aiResult.pngBuffer,
       originalName: `${baseName}_cutout.png`,
@@ -117,29 +174,11 @@ export async function POST(request) {
       folder: 'autocut-cutouts',
     });
 
-    // 2B. Dedicated ONNX Automotive Glass Segmentation (independent of BiRefNet cutout)
-    let glassMaskUrl = '';
-    if (vehicleType === 'car') {
-      try {
-        const glassRes = await segmentCarGlassMask(inputBuffer, aiResult.pngBuffer);
-        if (glassRes?.maskPngBuffer && glassRes.glassCoveragePct > 0.1) {
-          const glassStored = await persistFileBuffer({
-            buffer: glassRes.maskPngBuffer,
-            originalName: `${baseName}_glass_mask.png`,
-            mimeType: 'image/png',
-            folder: 'autocut-masks',
-          });
-          glassMaskUrl = glassStored.url;
-        }
-      } catch (glassErr) {
-        console.warn('Auto car-glass segmentation skipped:', glassErr?.message || glassErr);
-      }
-    }
-
     const initialMaterial = {
       ...DEFAULT_MATERIAL,
-      glassEnabled: Boolean(glassMaskUrl),
+      glassEnabled: Boolean(glassMaskUrl) || glassSource === 'chroma-cutout',
       glassMaskUrl,
+      glassSource,
     };
 
     await connectDB();

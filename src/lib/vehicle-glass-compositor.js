@@ -35,8 +35,17 @@ export function compositeSeeThroughGlassInPlace({
   if (!carRgba || !glassMaskRgba || carW <= 0 || carH <= 0) return;
 
   // Slider 0..95% maps directly to glass opacity (lower = more background visible, higher = darker tint)
-  const frontOpacity = Math.max(0.18, Math.min(0.95, Number(options.frontTint ?? 42) / 100));
-  const rearOpacity = Math.max(0.22, Math.min(0.96, Number(options.rearTint ?? 58) / 100));
+  const frontVal = Number(options.frontTint ?? 42);
+  const rearVal = Number(options.rearTint ?? 58);
+  const frontOpacity = Math.max(0.18, Math.min(0.95, frontVal / 100));
+  const rearOpacity = Math.max(0.22, Math.min(0.96, rearVal / 100));
+  const isChromaCutout = Boolean(options.isChromaCutout);
+
+  // When cutout ALREADY has despilled Gemini transparent glass and user keeps default Factory (42/58),
+  // preserve the exact natural glass pixels with zero extra alteration!
+  if (isChromaCutout && Math.abs(frontVal - 42) <= 1 && Math.abs(rearVal - 58) <= 1) {
+    return;
+  }
 
   const n = carW * carH;
 
@@ -66,6 +75,29 @@ export function compositeSeeThroughGlassInPlace({
 
     const zoneSum = frontW + rearW;
     const rearRatio = zoneSum > 0.01 ? rearW / zoneSum : 0;
+
+    if (isChromaCutout) {
+      // Cutout already has despilled transparent glass (zero old garage).
+      // Scale existing glass alpha relative to Factory baseline (42% front / 58% rear) so Clear & Privacy sliders work cleanly!
+      const baseRef = 0.42 * (1 - rearRatio) + 0.58 * rearRatio;
+      const targetOpacity = frontOpacity * (1 - rearRatio) + rearOpacity * rearRatio;
+      const delta = targetOpacity - baseRef; // negative = clearer, positive = darker privacy
+      let nextA = a0;
+      if (delta < 0) {
+        const factor = Math.max(0.35, targetOpacity / Math.max(0.2, baseRef));
+        nextA = Math.round(a0 * (1 - gWeight * (1 - factor)));
+      } else if (delta > 0) {
+        const boost = Math.min(1, delta / Math.max(0.2, 1 - baseRef));
+        nextA = Math.round(a0 + (245 - a0) * boost * gWeight);
+        // Slightly deepen glass neutrality when increasing privacy darkness
+        const darkMul = 1 - 0.32 * boost * gWeight;
+        carRgba[idx] = Math.round(carRgba[idx] * darkMul);
+        carRgba[idx + 1] = Math.round(carRgba[idx + 1] * darkMul);
+        carRgba[idx + 2] = Math.round(carRgba[idx + 2] * darkMul);
+      }
+      carRgba[idx + 3] = Math.max(24, Math.min(255, nextA));
+      continue;
+    }
 
     const r0 = carRgba[idx];
     const g0 = carRgba[idx + 1];

@@ -321,7 +321,7 @@ export default function BulkStudioClient({ initialUser }) {
         fd.append('outputWidth', String(outputWidth));
         fd.append('outputHeight', String(outputHeight));
         fd.append('qualityPct', String(qualityPct));
-        fd.append('engineMode', bgType === 'transparent' ? 'local' : engineMode);
+        fd.append('engineMode', engineMode);
         fd.append('removeRoofExtras', String(removeRoofExtras));
         fd.append('batchId', batchId);
         fd.append('jobId', jobId);
@@ -481,10 +481,10 @@ export default function BulkStudioClient({ initialUser }) {
             <div className="studio-panel p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display font-semibold text-sm text-text-primary inline-flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-sky-600" /> Studio Engine
+                  <Sparkles className="w-4 h-4 text-sky-600" /> Cutout Engine
                 </h2>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">
-                  {engineMode === 'gemini' && bgType !== 'transparent' ? 'GEMINI AI' : 'LOCAL CUTOUT'}
+                  {engineMode === 'gemini' ? 'AI GLASS PNG' : 'LOCAL FAST'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -500,10 +500,10 @@ export default function BulkStudioClient({ initialUser }) {
                   }`}
                 >
                   <p className="text-xs font-semibold inline-flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" /> AI Studio
+                    <Sparkles className="w-3.5 h-3.5" /> AI Glass Cutout
                   </p>
                   <p className={`text-[10px] mt-0.5 ${engineMode === 'gemini' ? 'text-sky-100' : 'text-text-muted'}`}>
-                    Best glass, shadows &amp; roof cleanup
+                    True see-through windows + full resize/shadow/logo
                   </p>
                 </button>
                 <button
@@ -519,7 +519,7 @@ export default function BulkStudioClient({ initialUser }) {
                 >
                   <p className="text-xs font-semibold">Local Fast</p>
                   <p className={`text-[10px] mt-0.5 ${engineMode === 'local' ? 'text-gray-300' : 'text-text-muted'}`}>
-                    Free local cutout &amp; transparent PNG
+                    100% local ONNX cutout (no API)
                   </p>
                 </button>
               </div>
@@ -534,11 +534,6 @@ export default function BulkStudioClient({ initialUser }) {
                   />
                   Auto-remove roof cones, magnets &amp; lot tags
                 </label>
-              ) : null}
-              {engineMode === 'gemini' && bgType === 'transparent' ? (
-                <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                  Transparent PNG automatically uses Local Fast mode. Pick a showroom or solid backdrop for Gemini AI Studio.
-                </p>
               ) : null}
             </div>
 

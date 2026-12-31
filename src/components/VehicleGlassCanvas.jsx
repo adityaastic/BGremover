@@ -127,6 +127,7 @@ export default function VehicleGlassCanvas({
         options: {
           frontTint: material?.frontGlassTint ?? 42,
           rearTint: material?.rearGlassTint ?? 58,
+          isChromaCutout: material?.glassSource === 'chroma-cutout',
         },
       });
 
@@ -143,6 +144,7 @@ export default function VehicleGlassCanvas({
     maskVer,
     material?.frontGlassTint,
     material?.rearGlassTint,
+    material?.glassSource,
   ]);
 
   if (!active || !cutoutUrl || !glassMaskUrl) return null;

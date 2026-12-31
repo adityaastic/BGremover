@@ -135,6 +135,7 @@ export async function PATCH(request, context) {
         ...(project.material?.toObject ? project.material.toObject() : project.material || {}),
         ...data.material,
         glassMaskUrl: data.material.glassMaskUrl || project.material?.glassMaskUrl || '',
+        glassSource: data.material.glassSource || project.material?.glassSource || 'local',
       };
     }
     if (data.branding !== undefined) project.branding = data.branding;

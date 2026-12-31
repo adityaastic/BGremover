@@ -500,10 +500,10 @@ export default function ImageEditorClient({
       if (activeTool === 'brush') setActiveTool('move');
       setSaveState('saved');
       toast({
-        title: 'AI Studio render ready',
-        description: `Clean see-through windows & studio shadows rendered in ${(
+        title: 'Final AI Relight ready',
+        description: `Studio lighting & shadows relit in ${(
           (data.processingMs || 0) / 1000
-        ).toFixed(1)}s`,
+        ).toFixed(1)}s — click Edit Layers anytime to keep adjusting.`,
       });
     } catch (err) {
       toast({ title: 'AI Studio failed', description: err.message, variant: 'error' });
@@ -767,8 +767,14 @@ export default function ImageEditorClient({
       if (data.usage) setUsage(data.usage);
 
       toast({
-        title: 'Cutout & glass mask ready',
-        description: `Completed in ${(data.ai.processingMs / 1000).toFixed(1)}s`,
+        title:
+          data.project?.material?.glassSource === 'chroma-cutout'
+            ? 'Transparent-glass cutout ready'
+            : 'Cutout & glass mask ready',
+        description:
+          data.project?.material?.glassSource === 'chroma-cutout'
+            ? `Move, resize & swap any backdrop live (${(data.ai.processingMs / 1000).toFixed(1)}s)`
+            : `Completed in ${(data.ai.processingMs / 1000).toFixed(1)}s`,
       });
 
       if (!initialProject?.id && data.project?.id) {
@@ -2582,7 +2588,7 @@ export default function ImageEditorClient({
               className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0B0D12]/95 text-white shadow-xl border border-white/15 backdrop-blur-md text-xs"
             >
               <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
-                <Sparkles className="w-3.5 h-3.5" /> AI Studio Active
+                <Sparkles className="w-3.5 h-3.5" /> Final AI Relight Active
               </span>
               <div className="h-4 w-px bg-white/20" />
               <button

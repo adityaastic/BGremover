@@ -1521,6 +1521,7 @@ export async function compositeVehicleImage({
       options: {
         frontTint: material?.frontGlassTint ?? 42,
         rearTint: material?.rearGlassTint ?? 58,
+        isChromaCutout: material?.glassSource === 'chroma-cutout',
       },
     });
 

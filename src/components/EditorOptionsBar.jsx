@@ -738,7 +738,7 @@ export default function EditorOptionsBar({
             disabled={aiRendering}
             onClick={onAiStudioRender}
             data-testid="ai-studio-render-btn"
-            title="Photorealistic Gemini AI Studio render — spotless see-through windows, studio reflections & dealership shadows"
+            title="Optional Final AI Relight — after sizing & positioning your car, let Gemini relight the full studio scene"
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-sm hover:from-sky-500 hover:to-indigo-500 transition-all disabled:opacity-55"
           >
             {aiRendering ? (
@@ -746,7 +746,7 @@ export default function EditorOptionsBar({
             ) : (
               <Sparkles className="w-3 h-3" />
             )}
-            {aiRendering ? 'Rendering...' : aiRenderActive ? 'Re-render AI Studio' : 'AI Studio'}
+            {aiRendering ? 'Relighting...' : aiRenderActive ? 'Re-run AI Relight' : 'Final AI Relight'}
           </button>
           <button
             type="button"

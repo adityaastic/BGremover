@@ -60,6 +60,7 @@ const ProjectSchema = new mongoose.Schema(
       rearGlassTint: { type: Number, default: 70 },
       glassGlarePreserve: { type: Number, default: 45 },
       glassMaskUrl: { type: String, default: '' },
+      glassSource: { type: String, default: 'local' },
       transparencyStrength: { type: Number, default: 35 },
       backgroundVisibility: { type: Number, default: 45 },
       reflectionStrength: { type: Number, default: 40 },

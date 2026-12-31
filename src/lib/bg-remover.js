@@ -37,7 +37,7 @@ if (!state.progressMap) {
   state.progressMap = new Map();
 }
 
-function setJobProgress(clientJobId, entry) {
+export function setJobProgress(clientJobId, entry) {
   if (!clientJobId) return;
   const now = Date.now();
   state.progressMap.set(clientJobId, { ...entry, updatedAt: now });
