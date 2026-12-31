@@ -490,7 +490,7 @@ export async function generateTransparentGlassCutoutWithGemini(
   }
 
   const carH = Math.max(1, maxY - minY);
-  const glassMaxY = minY + Math.round(carH * 0.64);
+  const glassMaxY = minY + Math.round(carH * 0.52);
 
   const out = Buffer.alloc(total * 4);
   const glassMask = Buffer.alloc(total * 4);
@@ -543,10 +543,10 @@ export async function generateTransparentGlassCutoutWithGemini(
         continue;
       }
 
-      // Upper vehicle glass zone: Vlahos chroma glass matting (zero old garage, rich natural dealership tint)
-      if (y <= glassMaxY && cNorm > 0.15 && ratio > 1.07) {
+      // Upper vehicle glass zone (above door beltline): Vlahos chroma glass matting (zero old garage, rich natural dealership tint)
+      if (y <= glassMaxY && cNorm > 0.20 && ratio > 1.09) {
         glassPxCount++;
-        const rawT = Math.max(0, Math.min(1, (cNorm - 0.13) / 0.74));
+        const rawT = Math.max(0, Math.min(1, (cNorm - 0.17) / 0.72));
         // Natural front-clearer / rear-darker smoked privacy curve (matches dealership showroom glass!)
         const T = Math.min(0.68, Math.pow(rawT, 1.18) * 0.70);
         const alpha = Math.max(0.32, 1 - T);
