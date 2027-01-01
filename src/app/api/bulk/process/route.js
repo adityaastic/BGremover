@@ -18,7 +18,9 @@ import { compositeVehicleImage } from '@/lib/compositor';
 import {
   isGeminiStudioConfigured,
   generateTransparentGlassCutoutWithGemini,
+  renderAiShadowAndReflectionWithGemini,
 } from '@/lib/gemini-studio';
+import { getBuiltinBackgroundById } from '@/lib/backgrounds';
 import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { checkRateLimit, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
@@ -75,6 +77,7 @@ export async function POST(request) {
     const qualityPct = Math.max(50, Math.min(100, Number(formData.get('qualityPct') || 92)));
     const engineMode = String(formData.get('engineMode') || 'local').toLowerCase() === 'gemini' ? 'gemini' : 'local';
     const removeRoofExtras = String(formData.get('removeRoofExtras') ?? 'true').toLowerCase() !== 'false';
+    const aiShadowReflection = String(formData.get('aiShadowReflection') ?? 'false').toLowerCase() === 'true';
 
     let transform = { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
     try {
@@ -217,7 +220,13 @@ export async function POST(request) {
     // 3. Render consistent showroom composite (uses our true transparent-glass cutout so ALL bulk transforms,
     //    shadows, reflections, branding & transparent PNGs work cleanly!)
     const exportQuality = unlimited || !isFreeQuota ? 'hd' : '500kb';
-    const rendered = await compositeVehicleImage({
+    const useAiShadowPass =
+      aiShadowReflection &&
+      engineMode === 'gemini' &&
+      backgroundType !== 'transparent' &&
+      isGeminiStudioConfigured();
+
+    let rendered = await compositeVehicleImage({
       cutoutUrl: cutoutStored.url,
       cutoutBuffer: aiResult.pngBuffer,
       glassMaskBuffer,
@@ -226,15 +235,71 @@ export async function POST(request) {
       bgColor,
       customBackgroundUrl,
       transform,
-      realism,
+      realism: useAiShadowPass
+        ? {
+            ...realism,
+            shadowIntensity: 0,
+            reflectionIntensity: 0,
+            colorReflectionIntensity: 0,
+            lightReflectionIntensity: 0,
+          }
+        : realism,
       material: finalMaterial,
       branding,
-      quality: exportQuality,
-      format: backgroundType === 'transparent' ? (requestedFormat === 'webp' ? 'webp' : 'png') : requestedFormat,
+      quality: useAiShadowPass ? 'hd' : exportQuality,
+      format:
+        useAiShadowPass
+          ? 'jpeg'
+          : backgroundType === 'transparent'
+            ? requestedFormat === 'webp'
+              ? 'webp'
+              : 'png'
+            : requestedFormat,
       outputWidth,
       outputHeight,
-      qualityPct,
+      qualityPct: useAiShadowPass ? 94 : qualityPct,
     });
+
+    if (useAiShadowPass) {
+      try {
+        const presetMeta = backgroundType === 'preset' ? getBuiltinBackgroundById(backgroundId) : null;
+        const hasBottomBanner =
+          presetMeta?.category === 'Dealership' || Boolean(branding?.enabled && branding?.bannerEnabled);
+        const aiShadow = await renderAiShadowAndReflectionWithGemini({
+          stagedCompositeBuffer: rendered.buffer,
+          floorStyle: Number(realism?.reflectionIntensity || 0) > 10 ? 'auto' : 'epoxy',
+          hasBottomBanner,
+        });
+        const sharp = (await import('sharp')).default;
+        const targetFmt = requestedFormat === 'png' ? 'png' : requestedFormat === 'webp' ? 'webp' : 'jpeg';
+        let pipe = sharp(aiShadow.buffer);
+        if (outputWidth > 0 && outputHeight > 0) {
+          pipe = pipe.resize(outputWidth, outputHeight, { fit: 'cover' });
+        }
+        let outBuf =
+          targetFmt === 'png'
+            ? await pipe.png({ compressionLevel: 7 }).toBuffer()
+            : targetFmt === 'webp'
+              ? await pipe.webp({ quality: qualityPct }).toBuffer()
+              : await pipe.jpeg({ quality: qualityPct, mozjpeg: true }).toBuffer();
+        if (exportQuality === '500kb' && outBuf.length > 500 * 1024) {
+          outBuf = await sharp(aiShadow.buffer)
+            .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 80, mozjpeg: true })
+            .toBuffer();
+        }
+        const m = await sharp(outBuf).metadata();
+        rendered = {
+          buffer: outBuf,
+          width: m.width || aiShadow.width,
+          height: m.height || aiShadow.height,
+          mimeType: targetFmt === 'png' ? 'image/png' : targetFmt === 'webp' ? 'image/webp' : 'image/jpeg',
+          ext: targetFmt === 'png' ? 'png' : targetFmt === 'webp' ? 'webp' : 'jpg',
+        };
+      } catch (shadowErr) {
+        console.warn('Bulk AI Shadow & Reflection failed, using local shadow composite:', shadowErr?.message || shadowErr);
+      }
+    }
 
     const finalStored = await persistFileBuffer({
       buffer: rendered.buffer,

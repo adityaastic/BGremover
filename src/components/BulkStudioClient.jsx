@@ -58,6 +58,7 @@ export default function BulkStudioClient({ initialUser }) {
   const [usage, setUsage] = useState(initialUser.usage);
   const [engineMode, setEngineMode] = useState('gemini'); // 'gemini' | 'local'
   const [removeRoofExtras, setRemoveRoofExtras] = useState(true);
+  const [aiShadowReflection, setAiShadowReflection] = useState(true);
   const [vehicleType, setVehicleType] = useState('car');
   const [bgType, setBgType] = useState('preset');
   const [bgId, setBgId] = useState('kia-lallier-vimont');
@@ -323,6 +324,7 @@ export default function BulkStudioClient({ initialUser }) {
         fd.append('qualityPct', String(qualityPct));
         fd.append('engineMode', engineMode);
         fd.append('removeRoofExtras', String(removeRoofExtras));
+        fd.append('aiShadowReflection', String(aiShadowReflection && bgType !== 'transparent'));
         fd.append('batchId', batchId);
         fd.append('jobId', jobId);
 
@@ -524,16 +526,28 @@ export default function BulkStudioClient({ initialUser }) {
                 </button>
               </div>
               {engineMode === 'gemini' ? (
-                <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={running}
-                    checked={removeRoofExtras}
-                    onChange={(e) => setRemoveRoofExtras(e.target.checked)}
-                    className="accent-sky-600 w-3.5 h-3.5"
-                  />
-                  Auto-remove roof cones, magnets &amp; lot tags
-                </label>
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={running}
+                      checked={removeRoofExtras}
+                      onChange={(e) => setRemoveRoofExtras(e.target.checked)}
+                      className="accent-sky-600 w-3.5 h-3.5"
+                    />
+                    Auto-remove roof cones, magnets &amp; lot tags
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] text-text-primary font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={running || bgType === 'transparent'}
+                      checked={aiShadowReflection && bgType !== 'transparent'}
+                      onChange={(e) => setAiShadowReflection(e.target.checked)}
+                      className="accent-sky-600 w-3.5 h-3.5"
+                    />
+                    AI Real Shadow &amp; Epoxy Reflection (~9s/img)
+                  </label>
+                </div>
               ) : null}
             </div>
 

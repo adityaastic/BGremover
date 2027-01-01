@@ -10,8 +10,10 @@ import {
   resolveBackgroundBufferForGemini,
   renderCarInStudioWithGemini,
   generateTransparentGlassCutoutWithGemini,
+  renderAiShadowAndReflectionWithGemini,
 } from '@/lib/gemini-studio';
-import { DEFAULT_MATERIAL } from '@/lib/studio-presets';
+import { compositeVehicleImage } from '@/lib/compositor';
+import { DEFAULT_MATERIAL, DEFAULT_REALISM } from '@/lib/studio-presets';
 import { getBuiltinBackgroundById } from '@/lib/backgrounds';
 import { checkRateLimit, isValidObjectId, verifySameOrigin, safeErrorMessage } from '@/lib/security';
 
@@ -82,15 +84,100 @@ export async function POST(request, context) {
       return NextResponse.json({ error: 'Please upload a vehicle photo first.' }, { status: 400 });
     }
 
-    const mode = body.mode === 'flat-relight' ? 'flat-relight' : 'layered-cutout';
+    const mode =
+      body.mode === 'ai-shadow-reflection'
+        ? 'ai-shadow-reflection'
+        : body.mode === 'flat-relight'
+          ? 'flat-relight'
+          : 'layered-cutout';
     const backgroundType = body.backgroundType || project.backgroundType || 'preset';
     const effectiveBgType = backgroundType === 'transparent' ? 'preset' : backgroundType;
     const backgroundId = body.backgroundId || project.backgroundId || 'kia-lallier-vimont';
-    const backgroundColor = body.backgroundColor || '#FFFFFF';
+    const backgroundColor = body.backgroundColor || body.bgColor || '#FFFFFF';
     const customBackgroundUrl = body.customBackgroundUrl || project.customBackgroundUrl || '';
     const removeRoofExtras = body.removeRoofExtras !== false;
     const floorReflection = Boolean(body.floorReflection);
+    const floorStyle = ['auto', 'epoxy', 'dark-gloss', 'matte'].includes(body.floorStyle)
+      ? body.floorStyle
+      : 'auto';
     const glassStyle = ['clear', 'factory', 'privacy'].includes(body.glassStyle) ? body.glassStyle : 'factory';
+
+    // MODE 1 ('ai-shadow-reflection'):
+    // Renders photorealistic AI studio floor shadow + glossy reflection (~9s) directly on the user's
+    // EXACT current resized, moved, rotated, flipped transparent-glass car on their chosen backdrop!
+    if (mode === 'ai-shadow-reflection') {
+      if (!project.cutoutUrl) {
+        return NextResponse.json({ error: 'Vehicle cutout not ready yet.' }, { status: 400 });
+      }
+      const presetMeta = effectiveBgType === 'preset' ? getBuiltinBackgroundById(backgroundId) : null;
+      const curBranding = body.branding || project.branding || null;
+      const hasBottomBanner =
+        presetMeta?.category === 'Dealership' || Boolean(curBranding?.enabled && curBranding?.bannerEnabled);
+      const curMaterial = {
+        ...DEFAULT_MATERIAL,
+        ...(project.material?.toObject ? project.material.toObject() : project.material || {}),
+        ...(body.material || {}),
+      };
+      const curTransform = body.transform || project.transform || { x: 0, y: 0, scale: 0.85, flipX: false, rotate: 0 };
+      const curBgTransform = body.bgTransform || project.bgTransform || { x: 0, y: 0, scale: 1 };
+
+      // Build clean shadowless staged composite at user's EXACT size/position/flip/backdrop
+      const staged = await compositeVehicleImage({
+        cutoutUrl: project.cutoutUrl,
+        backgroundType: effectiveBgType,
+        backgroundId,
+        bgColor: backgroundColor,
+        bgTransform: curBgTransform,
+        customBackgroundUrl,
+        transform: curTransform,
+        realism: {
+          ...DEFAULT_REALISM,
+          shadowIntensity: 0,
+          reflectionIntensity: 0,
+          colorReflectionIntensity: 0,
+          lightReflectionIntensity: 0,
+        },
+        material: curMaterial,
+        branding: curBranding,
+        quality: 'hd',
+        format: 'jpeg',
+        qualityPct: 94,
+      });
+
+      const rendered = await renderAiShadowAndReflectionWithGemini({
+        stagedCompositeBuffer: staged.buffer,
+        floorStyle,
+        hasBottomBanner,
+      });
+
+      const stored = await persistFileBuffer({
+        buffer: rendered.buffer,
+        originalName: `ai_shadow_refl_${id}.png`,
+        mimeType: 'image/png',
+        folder: 'autocut-renders',
+      });
+
+      project.finalUrl = stored.url;
+      project.backgroundType = effectiveBgType;
+      project.backgroundId = effectiveBgType === 'preset' ? backgroundId : '';
+      project.bgColor = backgroundColor;
+      project.transform = curTransform;
+      if (effectiveBgType === 'custom' && customBackgroundUrl) {
+        project.customBackgroundUrl = customBackgroundUrl;
+      }
+      await project.save();
+
+      return NextResponse.json({
+        ok: true,
+        mode: 'ai-shadow-reflection',
+        finalUrl: stored.url,
+        floorStyle: rendered.floorStyle,
+        width: rendered.width,
+        height: rendered.height,
+        processingMs: rendered.processingMs,
+        modelUsed: rendered.modelUsed,
+      });
+    }
 
     const origBuf = await fetchStoredBuffer(project.originalUrl);
     if (!origBuf) {

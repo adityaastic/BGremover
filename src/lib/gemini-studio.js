@@ -674,3 +674,159 @@ export async function generateTransparentGlassCutoutWithGemini(
     lowConfidence: false,
   };
 }
+
+/**
+ * Auto-detects floor brightness on the bottom strip of a staged showroom composite
+ * so Gemini matches glossy dark turntables vs bright epoxy dealership concrete automatically.
+ */
+async function detectFloorStyleFromComposite(stagedCompositeBuffer) {
+  try {
+    const { data, info } = await sharp(stagedCompositeBuffer)
+      .resize(160, 100, { fit: 'fill' })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const { width, height } = info;
+    const y0 = Math.floor(height * 0.72);
+    const y1 = Math.floor(height * 0.87);
+    let lumSum = 0;
+    let cnt = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = Math.floor(width * 0.05); x < Math.floor(width * 0.95); x++) {
+        const i = (y * width + x) * 3;
+        lumSum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        cnt++;
+      }
+    }
+    const avgLum = cnt > 0 ? lumSum / cnt : 160;
+    return avgLum < 78 ? 'dark-gloss' : 'epoxy';
+  } catch {
+    return 'epoxy';
+  }
+}
+
+export function buildRealShadowReflectionPrompt({ floorStyle = 'epoxy', hasBottomBanner = false } = {}) {
+  const floorDesc =
+    floorStyle === 'matte'
+      ? 'The floor is a clean matte studio surface — render (1) a very dark, tight contact shadow directly where each visible tire touches the floor, (2) a rich soft velvety shadow filling underneath the entire chassis, front bumper, and wheel gaps, and (3) a wide faint ambient shadow fading smoothly outward (no mirror-like reflection).'
+      : floorStyle === 'dark-gloss'
+        ? 'The floor is a sleek dark glossy showroom floor/turntable — render a deep dark contact shadow under every tire, a dark under-chassis shadow, and a realistic, smoothly blurred, natural glossy reflection of the car lower body, paint color, lights, and round alloy wheels directly on the dark floor surface (softly fading downward, matching true 3D perspective — never crooked or bent).'
+        : 'The floor is polished dealership epoxy concrete — render (1) a very dark, tight contact shadow directly where each visible tire rubber meets the floor, (2) a rich, velvety soft dark shadow filling under the entire chassis, front bumper, and wheel gaps with smooth ambient falloff, and (3) a realistic, subtle, softly blurred polished-concrete reflection of the tires, alloy wheels, lower bumper, and subtle car paint color directly on the concrete floor so the epoxy cracks/texture show naturally through the reflection (authentic dealership showroom photography look, NOT a harsh sharp mirror).';
+
+  const bannerRule = hasBottomBanner
+    ? 'Keep the entire bottom dealership logo/website/phone bar 100% crisp, uncropped, and completely untouched.'
+    : 'Keep the entire studio background architecture and lighting fixtures untouched.';
+
+  return [
+    'You are an expert automotive dealership studio retoucher.',
+    'This vehicle is ALREADY placed at its EXACT desired position, size, scale, flip, and camera angle inside this showroom background.',
+    'CRITICAL RULES:',
+    '1. LOCK POSITION & SIZE: Do NOT move, resize, rotate, flip, or re-crop the vehicle! Keep the vehicle in the EXACT same pixel position and size as shown.',
+    '2. LOCK VEHICLE IDENTITY: Do NOT alter the car paint color, shape, brand badges, model emblems, grille, headlights, taillights, license plate frame, or alloy wheel design.',
+    '3. REALISTIC FLOOR SHADOW & REFLECTION (MAIN TASK):',
+    `   ${floorDesc}`,
+    '4. WINDOW & PAINT HARMONY: Keep the car windows clean smoked dealership glass naturally revealing the showroom backdrop behind them (zero garage clutter) with interior seats/headrests/pillars intact, and subtly blend studio floor/overhead light onto the lower rocker panels and tires so the car looks 100% photographed in this real studio.',
+    `5. ${bannerRule}`,
+    'Return ONLY the final photorealistic image.',
+  ].join('\n');
+}
+
+/**
+ * Generates photorealistic AI ground shadow & floor reflection (~9s) directly on the user's
+ * EXACT positioned/scaled/flipped staged car composite without moving or resizing the vehicle!
+ */
+export async function renderAiShadowAndReflectionWithGemini({
+  stagedCompositeBuffer,
+  floorStyle = 'auto',
+  hasBottomBanner = false,
+}) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+
+  const startedAt = Date.now();
+  const model = (process.env.GEMINI_IMAGE_MODEL || DEFAULT_GEMINI_IMAGE_MODEL).trim();
+  const resolvedFloorStyle =
+    floorStyle === 'auto' ? await detectFloorStyleFromComposite(stagedCompositeBuffer) : floorStyle;
+
+  const preppedJpg = await sharp(stagedCompositeBuffer)
+    .rotate()
+    .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+
+  const prompt = buildRealShadowReflectionPrompt({ floorStyle: resolvedFloorStyle, hasBottomBanner });
+  const body = JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: 'image/jpeg', data: preppedJpg.toString('base64') } },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseModalities: ['IMAGE'],
+    },
+  });
+
+  const endpoints = [
+    {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      headers: { 'Content-Type': 'application/json', 'X-goog-api-key': apiKey },
+    },
+    {
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  ];
+
+  let lastError = 'AI Shadow & Reflection failed to generate an image.';
+  for (const ep of endpoints) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 75000);
+      const res = await fetch(ep.url, {
+        method: 'POST',
+        headers: ep.headers,
+        body,
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+
+      if (!res.ok) {
+        lastError = `Gemini API HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 240)}`;
+        continue;
+      }
+
+      const data = await res.json();
+      for (const cand of data?.candidates || []) {
+        for (const part of cand?.content?.parts || []) {
+          const inline = part?.inlineData || part?.inline_data;
+          if (inline?.data) {
+            const outPng = await sharp(Buffer.from(inline.data, 'base64'))
+              .png({ compressionLevel: 6 })
+              .toBuffer();
+            const meta = await sharp(outPng).metadata();
+            return {
+              buffer: outPng,
+              width: meta.width || 1280,
+              height: meta.height || 853,
+              floorStyle: resolvedFloorStyle,
+              modelUsed: model,
+              processingMs: Date.now() - startedAt,
+            };
+          }
+        }
+      }
+
+      lastError = 'Gemini API returned no image for AI Shadow & Reflection.';
+    } catch (err) {
+      lastError = err?.name === 'AbortError' ? 'AI Shadow & Reflection timed out.' : err?.message || String(err);
+    }
+  }
+
+  throw new Error(lastError);
+}

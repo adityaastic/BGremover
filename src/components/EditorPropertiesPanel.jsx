@@ -124,6 +124,8 @@ export default function EditorPropertiesPanel({
   onExitAiRender,
   removeRoofExtras = true,
   setRemoveRoofExtras,
+  aiFloorStyle = 'auto',
+  setAiFloorStyle,
   // Brush / Free Cut
   maskTarget,
   setMaskTarget,
@@ -428,12 +430,12 @@ export default function EditorPropertiesPanel({
             <button
               type="button"
               disabled={aiRendering}
-              onClick={() => onAiStudioRender?.('layered-cutout')}
+              onClick={() => onAiStudioRender?.('ai-shadow-reflection')}
               data-testid="bg-panel-ai-studio-btn"
               className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-55"
             >
               {aiRendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {aiRendering ? 'Cleaning windows (~15s)...' : 'AI Clean Glass (Keep Size, Shadow & Reflection Editable)'}
+              {aiRendering ? 'Generating Real Shadow & Reflection (~9s)...' : 'AI Real Shadow & Reflection on This Backdrop'}
             </button>
           ) : null}
 
@@ -610,9 +612,67 @@ export default function EditorPropertiesPanel({
         </>
       ) : null}
 
-      {/* 3. SHADOW PROPERTIES (Presets First -> Opacity/Softness -> Advanced) */}
+      {/* 3. SHADOW PROPERTIES (AI Real Shadow & Reflection + Presets -> Sliders -> Advanced) */}
       {panelMode === 'shadow' ? (
         <>
+          {hasImage ? (
+            <div className="p-2.5 rounded-xl bg-gradient-to-br from-sky-50 via-indigo-50/70 to-white border border-sky-200/90 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-900 inline-flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-sky-600" /> AI Real Shadow &amp; Reflection
+                </span>
+                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-600/10 text-sky-700 font-semibold">
+                  ~9 SEC
+                </span>
+              </div>
+              <p className="text-[10px] leading-snug text-slate-600">
+                Paints photorealistic dealership floor shadow &amp; epoxy reflection right under your exact car size &amp; position.
+              </p>
+              <div className="grid grid-cols-4 gap-1">
+                {[
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'epoxy', label: 'Epoxy' },
+                  { id: 'dark-gloss', label: 'Dark Gloss' },
+                  { id: 'matte', label: 'Matte' },
+                ].map((fs) => (
+                  <button
+                    key={fs.id}
+                    type="button"
+                    onClick={() => setAiFloorStyle?.(fs.id)}
+                    className={`py-1 rounded-md text-[10px] font-medium border ${
+                      aiFloorStyle === fs.id
+                        ? 'bg-[#0B0D12] text-white border-[#0B0D12]'
+                        : 'bg-white text-text-secondary border-gray-200 hover:border-gray-400'
+                    }`}
+                  >
+                    {fs.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={aiRendering}
+                  onClick={() => onAiStudioRender?.('ai-shadow-reflection')}
+                  data-testid="shadow-panel-ai-refl-btn"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-[11px] font-semibold shadow-sm disabled:opacity-55"
+                >
+                  {aiRendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  {aiRendering ? 'Generating (~9s)...' : 'Generate AI Shadow & Reflection'}
+                </button>
+                {aiRenderActive ? (
+                  <button
+                    type="button"
+                    onClick={onExitAiRender}
+                    className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-[10px] font-medium text-text-secondary hover:text-text-primary"
+                  >
+                    Layers
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <p className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
               Preset Looks

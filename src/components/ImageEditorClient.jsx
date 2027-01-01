@@ -208,8 +208,10 @@ export default function ImageEditorClient({
   const [copiedRecently, setCopiedRecently] = useState(false);
   const [aiWarning, setAiWarning] = useState('');
   const [aiRendering, setAiRendering] = useState(false);
+  const [aiRenderingLabel, setAiRenderingLabel] = useState('');
   const [aiRenderUrl, setAiRenderUrl] = useState('');
   const [removeRoofExtras, setRemoveRoofExtras] = useState(true);
+  const [aiFloorStyle, setAiFloorStyle] = useState('auto'); // 'auto' | 'epoxy' | 'dark-gloss' | 'matte'
   const aiRenderBgSigRef = useRef('');
 
   // Pointer & Multi-Touch (Pinch Zoom + 2-Finger Pan) refs
@@ -413,13 +415,24 @@ export default function ImageEditorClient({
       : '';
   const isAiRenderShowing = Boolean(canvasAiRenderUrl) && activeTool !== 'brush';
 
-  // Auto-exit AI render view when user picks a different background so live preview stays accurate
+  // Auto-exit AI render view when user picks a different background or moves/resizes the car so live preview stays accurate
   useEffect(() => {
-    const sig = `${bgType}|${bgId}|${bgColor}|${customBgUrl}`;
+    const sig = `${bgType}|${bgId}|${bgColor}|${customBgUrl}|${transform.x}|${transform.y}|${transform.scale}|${transform.flipX}|${transform.rotate}`;
     if (aiRenderUrl && aiRenderBgSigRef.current && aiRenderBgSigRef.current !== sig) {
       setAiRenderUrl('');
     }
-  }, [bgType, bgId, bgColor, customBgUrl, aiRenderUrl]);
+  }, [
+    bgType,
+    bgId,
+    bgColor,
+    customBgUrl,
+    transform.x,
+    transform.y,
+    transform.scale,
+    transform.flipX,
+    transform.rotate,
+    aiRenderUrl,
+  ]);
 
   const effectiveBranding = {
     ...branding,
@@ -449,7 +462,7 @@ export default function ImageEditorClient({
     Boolean(liveGlassMaskPreview || canvasGlassMaskUrl) &&
     !(activeTool === 'brush' && maskTarget === 'cutout');
 
-  const handleAiStudioRender = async (mode = 'layered-cutout') => {
+  const handleAiStudioRender = async (mode = 'ai-shadow-reflection', floorOverride = null) => {
     if (!project?.id || !hasImage || aiRendering) {
       if (!hasImage) toast({ title: 'Upload a vehicle photo first', variant: 'error' });
       return;
@@ -458,12 +471,15 @@ export default function ImageEditorClient({
       await brushRef.current?.save();
     }
 
-    const isLayered = mode !== 'flat-relight';
+    const isLayered = mode === 'layered-cutout';
+    const isShadowRefl = mode === 'ai-shadow-reflection';
     const targetBgType = bgType === 'transparent' ? 'preset' : bgType;
     const targetBgId =
       targetBgType === 'preset' ? bgId || 'kia-lallier-vimont' : targetBgType === 'solid' ? bgId : '';
+    const chosenFloor = floorOverride || aiFloorStyle || 'auto';
+
     if (!isLayered && bgType === 'transparent') {
-      aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
+      aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}|${transform.x}|${transform.y}|${transform.scale}|${transform.flipX}|${transform.rotate}`;
       setBgType(targetBgType);
       setBgId(targetBgId);
     }
@@ -476,16 +492,28 @@ export default function ImageEditorClient({
           : 'factory';
 
     setAiRendering(true);
+    setAiRenderingLabel(
+      isShadowRefl
+        ? 'AI painting photorealistic floor shadow & epoxy reflection on your exact car placement (~9s)...'
+        : isLayered
+          ? 'AI cleaning car windows & building transparent-glass layer (~15s)...'
+          : 'AI relighting studio scene (~15s)...'
+    );
     try {
       const res = await fetch(`/api/projects/${project.id}/ai-studio`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode: isLayered ? 'layered-cutout' : 'flat-relight',
+          mode,
           backgroundType: targetBgType,
           backgroundId: targetBgId,
           bgColor,
+          bgTransform,
           customBackgroundUrl: customBgUrl,
+          transform,
+          material,
+          branding: effectiveBranding,
+          floorStyle: chosenFloor,
           removeRoofExtras,
           floorReflection: Number(realism.reflectionIntensity || 0) > 15,
           glassStyle,
@@ -493,11 +521,10 @@ export default function ImageEditorClient({
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'AI Clean Glass failed.');
+        throw new Error(data.error || 'AI processing failed.');
       }
 
       if (data.mode === 'layered-cutout' && data.cutoutUrl) {
-        // Keep Car & Background 100% SEPARATE & EDITABLE (Size, Move, Shadow, Reflection, Tint, BG Swap all stay live!)
         setAiRenderUrl('');
         aiRenderBgSigRef.current = '';
         setMaterial((prev) => ({
@@ -533,20 +560,21 @@ export default function ImageEditorClient({
           description: `Windows cleared in ${((data.processingMs || 0) / 1000).toFixed(1)}s — resize, shadow, reflection & any BG work live!`,
         });
       } else if (data.finalUrl) {
-        aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}`;
+        aiRenderBgSigRef.current = `${targetBgType}|${targetBgId}|${bgColor}|${customBgUrl}|${transform.x}|${transform.y}|${transform.scale}|${transform.flipX}|${transform.rotate}`;
         setAiRenderUrl(data.finalUrl);
         setProject((prev) => (prev ? { ...prev, finalUrl: data.finalUrl } : prev));
         if (activeTool === 'brush') setActiveTool('move');
         setSaveState('saved');
         toast({
-          title: 'Final AI Relight ready',
-          description: `Studio lighting & shadows relit in ${((data.processingMs || 0) / 1000).toFixed(1)}s — click Edit Layers anytime to keep adjusting.`,
+          title: isShadowRefl ? 'AI Shadow & Reflection ready' : 'AI Studio render ready',
+          description: `Rendered in ${((data.processingMs || 0) / 1000).toFixed(1)}s at your exact car size & position — click Edit Layers anytime to keep adjusting.`,
         });
       }
     } catch (err) {
       toast({ title: 'AI processing failed', description: err.message, variant: 'error' });
     } finally {
       setAiRendering(false);
+      setAiRenderingLabel('');
     }
   };
 
@@ -1367,6 +1395,8 @@ export default function ImageEditorClient({
     onExitAiRender: () => setAiRenderUrl(''),
     removeRoofExtras,
     setRemoveRoofExtras,
+    aiFloorStyle,
+    setAiFloorStyle,
     maskTarget,
     setMaskTarget,
     drawTool,
@@ -2427,7 +2457,7 @@ export default function ImageEditorClient({
                     <Loader2 className="w-7 h-7 text-sky-400 animate-spin" />
                     <p className="text-xs sm:text-sm font-semibold text-center">
                       {aiRendering
-                        ? 'AI cleaning car windows & building transparent-glass layer (~15s)...'
+                        ? aiRenderingLabel || 'AI painting realistic studio shadow & floor reflection (~9s)...'
                         : progressInfo.detail || 'Processing vehicle...'}
                     </p>
                     {!aiRendering ? (
@@ -2626,16 +2656,16 @@ export default function ImageEditorClient({
               className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-30 items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0B0D12]/95 text-white shadow-xl border border-white/15 backdrop-blur-md text-xs"
             >
               <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
-                <Sparkles className="w-3.5 h-3.5" /> Final AI Relight Active
+                <Sparkles className="w-3.5 h-3.5" /> AI Shadow &amp; Reflection Active
               </span>
               <div className="h-4 w-px bg-white/20" />
               <button
                 type="button"
                 disabled={aiRendering}
-                onClick={handleAiStudioRender}
+                onClick={() => handleAiStudioRender('ai-shadow-reflection')}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium disabled:opacity-40"
               >
-                <RefreshCw className={`w-3 h-3 ${aiRendering ? 'animate-spin' : ''}`} /> Re-render
+                <RefreshCw className={`w-3 h-3 ${aiRendering ? 'animate-spin' : ''}`} /> Re-generate
               </button>
               <button
                 type="button"
